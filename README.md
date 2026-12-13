@@ -22,12 +22,14 @@
 | 项目 | 读数 |
 |---|---|
 | 记事本 UIA | 17 refs，5 次一致 |
-| 百度网盘 UIA | 0 → 127（Chromium 懒构建，重试即解法） |
-| 豆包 UIA | 76–114 波动 |
+| 百度网盘 UIA | 0 → 127（Chromium 懒构建，重试即解法）；也常报 `ACTION_FAILED` 薄树 / `TIMEOUT` |
+| 豆包 UIA | 76–114 波动，`complete:false`，3.4–6.8 s |
 | Clash（egui）UIA | 恒 0，只能视觉 |
-| 系统 OCR（2240×1354） | 2.4–2.7 s，101–118 行 |
-| RapidOCR 常驻热 | 7–8 s，98 行 |
-| PrintWindow 抓图 | 5/5 窗口拿到非黑图，物理像素原图 |
+| UIA 延迟重尾 | 同一原生对话框 0.66 s / 1.03 s / 7.83 s（12 倍差） |
+| 骨架快照 | 3.19 s，只 2 个节点且容器无 ref（省不了钱，也没法下钻） |
+| 系统 OCR（2240×1354） | 2.4–3.4 s，101–118 行 |
+| RapidOCR 常驻热 | 7–8 s（空闲）/ 29–30 s（同机有 Electron 负载），98 行 |
+| PrintWindow 抓图 | 5/5 窗口拿到非黑图，物理像素原图，4.6 s |
 | 后台 UIA 点击 | 命中，前台窗口不变 |
 | CDP 点击 | 命中，不动系统鼠标指针；3 次里 1 次会把目标窗口提到前台 |
 
@@ -55,6 +57,9 @@ pwsh -NoProfile -File "$s\see.ps1" -Window 'w-348456106' -Match '新工作任务
 # 分型：原生 / Chromium / 无树
 pwsh -NoProfile -File "$s\probe.ps1" -App 'clash-desktop-ui.exe'
 
+# 路由：这个窗口该走哪条通道（含实测耗时、CDP 是否可达）
+pwsh -NoProfile -File "$s\route.ps1" -Window 'w-348456106'
+
 # 动手前过闸门
 pwsh -NoProfile -File "$s\guard.ps1" -Text '删除某个目录'
 ```
@@ -65,6 +70,7 @@ pwsh -NoProfile -File "$s\guard.ps1" -Text '删除某个目录'
 SKILL.md              技能说明：分型表、参数速查、边界
 scripts\
   look.ps1            四级阶梯入口
+  route.ps1           通道路由：类名/Chromium/CDP/UIA 实测耗时 → 该走哪层
   dump.ps1            UIA 控件表压缩（带 ref）
   probe.ps1           窗口分型探针
   see.ps1             视觉层（抓图 + OCR）
@@ -88,6 +94,8 @@ notes\                每台机器的本地状态（端口号、python 路径）
 - **隐藏桌面不可用**：`CreateDesktop` 在本机哪怕是计划任务起的干净进程也返回 87，与 agent 沙箱无关。
 - **客户端版 Windows 只有一个交互会话额度**，所以"无人值守（独占会话）"做不到；能做的是"后台语义操作"。
 - **CDP 只能连带着 `--remote-debugging-port` 启动的进程**，已在跑的 Electron 应用事后开不了端口；端口无鉴权，只绑回环。
+  新版 Chrome/Edge 还会对**默认资料目录**静默忽略该端口，必须另给 `--user-data-dir`；
+  `agent-desktop launch --cdp` 不带资料目录，因此在本机 30 s 后超时失败，别用它起浏览器。
 - **ref 只在本次快照有效**，跨调用会 `STALE_REF`，重新取表而不是重试。
 - 截图与 OCR 结果含屏幕内容，按敏感数据处理，临时文件默认即用即删。
 

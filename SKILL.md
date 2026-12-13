@@ -18,10 +18,23 @@ description: >
 
 | 层 | 命令 | 成本 | 看得到 | 看不到 |
 |---|---|---|---|---|
-| 结构 UIA | `look.ps1` | 1–6 KB 文本 | 控件、角色、状态、可执行动作 | 自绘窗口、无名元素、图标含义 |
-| 语义 CDP | `cdp.ps1` | 一次 WebSocket | Chromium 的 DOM 级语义 + 精确坐标 + 无焦点点击 | 非 Chromium、纯 canvas |
-| 文字 OCR | `see.ps1` | 2.4 s（系统）/ 7 s（Rapid） | 任何画出来的字 + 坐标 | 图标、开关状态 |
-| 自己看 | `shot.ps1` + Read | 一张图 | 图标、布局、视觉状态 | 精确到像素的控件边界 |
+| 结构 UIA | `look.ps1` | 0.3–7.8 s（随树大小，见下）/ 1–6 KB 文本 | 控件、角色、状态、可执行动作 | 自绘窗口、无名元素、图标含义 |
+| 语义 CDP | `cdp.ps1` | 1–2 s / 一次 WebSocket | Chromium 的 DOM 级语义 + 精确坐标 + 无焦点点击 | 非 Chromium、纯 canvas |
+| 文字 OCR | `see.ps1` | 系统 2.4–3.4 s；Rapid 7–30 s | 任何画出来的字 + 坐标 | 图标、开关状态 |
+| 自己看 | `shot.ps1` + Read | 一张图（抓图本身 4.6 s） | 图标、布局、视觉状态 | 精确到像素的控件边界 |
+
+**UIA 的成本由"遍历多大的树"决定，不由"返回多少字"决定。** 同一台机器实测（2026-12-13）：
+
+| 窗口 | 树规模 | 全树 `-i` 耗时 |
+|---|---|---|
+| 原生对话框（5 控件） | 极小 | 0.66 s / 1.03 s（两次）/ 7.83 s（离群） |
+| 记事本 | 17 控件 | 0.3 s 级 |
+| 豆包（Electron） | 82–115 refs，`complete:false` | 3.4 / 3.7 / 4.1 / 4.8 / 6.8 s |
+| 百度网盘（Chromium） | 0→127，常薄树 | 3.4 s 起，常触发 `ACTION_FAILED` 或 `TIMEOUT` |
+
+两个推论：一是 **UIA 延迟有重尾**（同一窗口 0.66 s 到 7.83 s，12 倍差），任何"等 1 秒就该回来"的假设都不成立；
+二是 **骨架快照省不了钱**（`--skeleton` 3.19 s vs 全树 3.66 s，且骨架里容器**没有 ref**，没法 `--root` 下钻）。
+所以在 Chromium/Electron 窗口上别指望"先骨架再局部"，直接换 CDP，或接受秒级 UIA + 截断读数的现实。
 
 `look.ps1` 已把前三条串成阶梯：UIA → CDP（有调试端口时）→ OCR → 放弃并报告。
 **动作由 `agent-desktop` 或 `cdp.ps1` 执行，这里只换观察方式。**
@@ -67,8 +80,23 @@ pwsh -NoProfile -File "$s\look.ps1" -App 'xxx.exe' -Both -NoCdp
 ## 读不出控件：先分型，别硬试
 
 ```powershell
-pwsh -NoProfile -File "$s\probe.ps1" -App <exe>
+pwsh -NoProfile -File "$s\route.ps1" -Window <w-id>      # 该走哪条通道 + 实测代价
+pwsh -NoProfile -File "$s\probe.ps1"  -App <exe>          # 要不要唤醒重试
 ```
+
+`route.ps1` 一次给出四样本钱：窗口类名与 pid、是否 Chromium、CDP 端口是否可达、
+UIA 这次读了多少控件/是否 `complete`/花了多少毫秒，最后给 `channel` 与 `why`：
+
+| channel | 判据 | 下一步 |
+|---|---|---|
+| `cdp` | 调试端口可达且有非协议页 | 直接 `cdp.ps1`，语义最细、零干扰 |
+| `uia-cdp-needed` | Chromium 类窗口 + UIA 能读但 `complete:false` | 以 `--cdp` 重启后走 CDP，别在 UIA 上反复重读 |
+| `cdp-or-ocr` | Chromium 报 `ACTION_FAILED`（薄树建好仍稀） | 三选一：加 `--force-renderer-accessibility` 重启 / CDP / 视觉层 |
+| `uia-timeout` | 报 `TIMEOUT` | 提高 `--timeout-ms`，或换 CDP/视觉层 |
+| `uia` | 非 Chromium 且 refs>0 | `look.ps1` 直接取表 |
+| `ocr` | 正常返回但 refs=0 | 自绘窗口，`see.ps1` |
+
+注意 `uia-error` 与 `ocr` 不是一回事：读失败（超时、错误码）**不能**当成"窗口里没有控件"。
 
 | 型 | 判据 | 本机样本 | 路线 |
 |---|---|---|---|
@@ -139,12 +167,20 @@ pwsh -NoProfile -File "$s\ocr_rapid.ps1" -Path a.png -NoServe   # 一次性，�
 
 ```powershell
 # 起一个带调试端口的实例（端口无鉴权，只能在本机用，别绑 0.0.0.0）
-agent-desktop launch --cdp 9222 --app chrome.exe
+# 关键：新版 Chrome/Edge 对默认资料目录拒绝开调试端口，必须另给 --user-data-dir
+$prof = "$env:TEMP\dt-cdp-prof"
+Start-Process 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' `
+  -ArgumentList '--remote-debugging-port=9333', "--user-data-dir=$prof", '--no-first-run', 'about:blank'
 
-pwsh -NoProfile -File "$s\cdp.ps1" -Port 9222                      # 列节点
-pwsh -NoProfile -File "$s\cdp.ps1" -Port 9222 -Match '保存配置'     # 过滤 + 给坐标
-pwsh -NoProfile -File "$s\cdp.ps1" -Port 9222 -Match '保存配置' -Click
+pwsh -NoProfile -File "$s\cdp.ps1" -Port 9333                      # 列节点
+pwsh -NoProfile -File "$s\cdp.ps1" -Port 9333 -Match '保存配置'     # 过滤 + 给坐标
+pwsh -NoProfile -File "$s\cdp.ps1" -Port 9333 -Match '保存配置' -Click
 ```
+
+**`agent-desktop launch --cdp 9333 <exe>` 在本机会失败**：实测 30 s 后 `ACTION_FAILED`
+（`cdp_endpoint_unavailable`），因为该命令只加 `--remote-debugging-port`、不加独立资料目录，
+Edge/Chrome 静默忽略端口。自己 `Start-Process` 带 `--user-data-dir` 后，端口 0.5 s 起来
+（实测 `Edg/159.0.4402.55`，`/json/list` 4 个目标）。用完杀进程并删资料目录。
 
 - 读的是 `Accessibility.getFullAXTree`，比 Chromium 懒构建的 UIA 树干净得多，坐标来自
   `DOM.getBoxModel`，是页面坐标。
@@ -191,8 +227,10 @@ agent-desktop mouse-click --xy "absX,absY" --headed
 ```
 
 - 坐标值必须加引号，否则 PowerShell 把 `900,600` 解析成两个参数。
-- 本机 1.4.0 上 `--xy` 必须配 `--headed`（会真的移动鼠标）；`--window-xy` 这个参数
-  文档里有、二进制里没有，别用。
+- 本机 1.4.0 上 `--xy` 必须配 `--headed`（会真的移动鼠标）；**`--window-xy` 不存在**。
+  官方 SKILL 文档描述的是 2.7 才有的"无头、窗口相对坐标点击"，本机二进制没有这个选项：
+  `agent-desktop version` 会同时报 `version:2.7`（外壳）和 `data.version:1.4.0`（二进制），
+  两个数字不一致时**以 `agent-desktop <cmd> --help` 为准**，别照文档写命令。
 - 先用 `shot.ps1` 或 `see.ps1` 拿到坐标，再让用户确认一次方向对不对。
 
 ## 动手前的闸门：guard.ps1
@@ -236,6 +274,8 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 - `-Top N`、`-Match`、`-Json`、`-Lang`、`-KeepPng`、`-ShotRetry`
 
 `capture.ps1`：`-Window w-xxx` / `-Hwnd n` / `-Out <png>` / `-Json`
+
+`route.ps1`：`-Window <w-id>` / `-App <exe>`（不给则取当前前台）/ `-CdpPort N`（默认 9222）/ `-UiaTimeoutMs N` / `-Json`
 
 `cdp.ps1`：`-Port N` / `-Match` / `-Click` / `-Max` / `-Json`
 
