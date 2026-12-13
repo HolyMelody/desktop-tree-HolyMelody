@@ -8,6 +8,7 @@ $pwsh = Join-Path $env:LOCALAPPDATA 'Microsoft/WindowsApps/pwsh.exe'
 $base = Join-Path $env:TEMP ('holy-hidden-check-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $base = $base + '-' + [guid]::NewGuid().ToString('N').Substring(0,6)
 $null = New-Item -ItemType Directory -Path $base
+$cleanupState = [ordered]@{}
 $ready = Join-Path $base 'ready.json'
 $target = Start-Process -FilePath $pwsh -ArgumentList @('-NoProfile','-File',(Join-Path $PSScriptRoot 'hidden_edit_target.ps1'),'-ReadyPath',$ready) -PassThru -WindowStyle Hidden
 function Read-TargetText([int64]$Handle) {
@@ -63,9 +64,16 @@ try {
     if (!$nativeCalls[3].reply.ok -or $nativeCalls[3].reply.value -ne 'native-final') { throw 'handc get readback mismatch' }
     if ((Read-TargetText $state.editHwnd) -ne 'native-final') { throw 'Independent handc HWND readback mismatch' }
     $nativeCalls | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $base 'handc.json') -Encoding utf8
-  } finally { if ($hand -and !$hand.HasExited) { Stop-Process -Id $hand.Id -Force } }
+  } finally {
+    if ($hand -and !$hand.HasExited) { Stop-Process -Id $hand.Id -Force }
+    if ($hand) {
+      $null = $hand.WaitForExit(5000)
+      $hand.Refresh()
+      $cleanupState.handServiceExited = $hand.HasExited
+      if (!$hand.HasExited) { throw 'hand service process survived cleanup' }
+    }
+  }
   $text = Read-TargetText $state.editHwnd
-  $expected = "hand-$Runs-$Steps"
   if ($text -ne 'native-final') { throw "Independent WM_GETTEXT readback mismatch: expected native-final, got $text" }
   $cpuAfter = (Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 1).CounterSamples.CookedValue
   $clock.Stop()
@@ -73,4 +81,17 @@ try {
   Get-Content -Raw (Join-Path $base 'result.json')
 } finally {
   if ($target -and !$target.HasExited) { Stop-Process -Id $target.Id -Force }
+  if ($target) {
+    $null = $target.WaitForExit(5000)
+    $target.Refresh()
+    $cleanupState.targetProcessExited = $target.HasExited
+    if (!$target.HasExited) { throw 'hidden target process survived cleanup' }
+  }
+  if ((Test-Path -LiteralPath $ready) -and ('HiddenCheckNative' -as [type])) {
+    $cleanupState.targetHwndSurvived = [HiddenCheckNative]::IsWindow([IntPtr]$state.hwnd)
+    if ($cleanupState.targetHwndSurvived) { throw 'hidden target HWND survived process cleanup' }
+  }
+  if (Test-Path -LiteralPath $base) {
+    $cleanupState | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $base 'cleanup.json') -Encoding utf8
+  }
 }
