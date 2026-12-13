@@ -1,0 +1,68 @@
+{
+  "ok": true,
+  "window": "w-348456106",
+  "out": "E:\\target-drill\\ui",
+  "readyMs": 17656,
+  "panelWasOpen": true,
+  "closedVia": "invoke-关闭",
+  "nodesWithPanel": 154,
+  "nodesAfterClose": 428,
+  "shotA": {
+    "w": 2262,
+    "h": 1376,
+    "ok": true
+  },
+  "shotB": {
+    "w": 2262,
+    "h": 1376,
+    "ok": true
+  },
+  "shotC": {
+    "w": 2262,
+    "h": 1376,
+    "ok": true
+  },
+  "shotD": {
+    "w": 2262,
+    "h": 1376,
+    "ok": true
+  },
+  "diff_A_B": {
+    "sampled": 86710,
+    "diff": 57740,
+    "pct": 66.59
+  },
+  "diff_A_C": {
+    "sampled": 86710,
+    "diff": 57736,
+    "pct": 66.59
+  },
+  "diff_A_D": {
+    "sampled": 86710,
+    "diff": 84459,
+    "pct": 97.4
+  },
+  "totalMs": 35008,
+  "timeline": [
+    {
+      "step": "open-panel",
+      "atMs": 11114
+    },
+    {
+      "step": "shot-A",
+      "atMs": 16810
+    },
+    {
+      "step": "shot-B",
+      "atMs": 19543
+    },
+    {
+      "step": "shot-C",
+      "atMs": 23045
+    },
+    {
+      "step": "shot-D",
+      "atMs": 32732
+    }
+  ]
+}

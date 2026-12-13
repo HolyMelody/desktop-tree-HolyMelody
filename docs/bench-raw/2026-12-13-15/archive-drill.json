@@ -1,0 +1,417 @@
+{
+  "ok": true,
+  "root": "E:\\target-drill\\inbox",
+  "out": "E:\\target-drill\\inbox\\归档",
+  "dryRun": false,
+  "total": 50,
+  "moved": 50,
+  "dup": 2,
+  "empty": 3,
+  "renamed": 3,
+  "failed": 0,
+  "dirsRemoved": 24,
+  "ms": 2260,
+  "msPerFile": 45.2,
+  "files": [
+    {
+      "from": "报表\\季度.CSV",
+      "to": "表格\\季度.CSV",
+      "action": "moved",
+      "bytes": 33,
+      "md5": "872A9DCA7463ADC7A0E7D439CE93C7EA",
+      "dupOf": null
+    },
+    {
+      "from": "报表\\月度.csv",
+      "to": "表格\\月度.csv",
+      "action": "moved",
+      "bytes": 44,
+      "md5": "912AA3E9DECFE46078C3D1A1AF4C92C1",
+      "dupOf": null
+    },
+    {
+      "from": "报告\\2026年度总结.pdf",
+      "to": "文档\\2026年度总结.pdf",
+      "action": "moved",
+      "bytes": 120,
+      "md5": "6A45455B559454DCDFD3517395BB5C1C",
+      "dupOf": null
+    },
+    {
+      "from": "报告\\会议纪要.docx",
+      "to": "文档\\会议纪要.docx",
+      "action": "moved",
+      "bytes": 40,
+      "md5": "C4362F265633DC61109B09777D80D831",
+      "dupOf": null
+    },
+    {
+      "from": "备份\\资料.zip",
+      "to": "压缩包\\资料.zip",
+      "action": "moved",
+      "bytes": 400,
+      "md5": "8FD93B7353D333F0D7099EEE0D2AB308",
+      "dupOf": null
+    },
+    {
+      "from": "备份\\资料(1).zip",
+      "to": "重复\\资料(1).zip",
+      "action": "moved-as-dup",
+      "bytes": 400,
+      "md5": "8FD93B7353D333F0D7099EEE0D2AB308",
+      "dupOf": "备份\\资料.zip"
+    },
+    {
+      "from": "备份\\old.7z",
+      "to": "压缩包\\old.7z",
+      "action": "moved",
+      "bytes": 350,
+      "md5": "99C05F46DFC1E42461EE0A66D8E82CE4",
+      "dupOf": null
+    },
+    {
+      "from": "备份\\old.rar",
+      "to": "压缩包\\old.rar",
+      "action": "moved",
+      "bytes": 300,
+      "md5": "5BADA06783AA4C19BFCD6C71CD688158",
+      "dupOf": null
+    },
+    {
+      "from": "备份\\ws.tar",
+      "to": "压缩包\\ws.tar",
+      "action": "moved",
+      "bytes": 88,
+      "md5": "0CEB377CF61BBA60F59C5E8124F8C6A1",
+      "dupOf": null
+    },
+    {
+      "from": "笔记\\读书笔记.md",
+      "to": "文档\\读书笔记.md",
+      "action": "moved",
+      "bytes": 8,
+      "md5": "3D9BFAE7D0EBB822F38BBDF403881A86",
+      "dupOf": null
+    },
+    {
+      "from": "笔记\\随手记.md",
+      "to": "文档\\随手记.md",
+      "action": "moved",
+      "bytes": 2,
+      "md5": "B9884D9C846186C2A5426D7F46393DE8",
+      "dupOf": null
+    },
+    {
+      "from": "笔记\\随手记.txt",
+      "to": "文档\\随手记.txt",
+      "action": "moved",
+      "bytes": 2,
+      "md5": "AE11976937537E4C1206237DEA035331",
+      "dupOf": null
+    },
+    {
+      "from": "工具\\说明无扩展",
+      "to": "其他\\说明无扩展",
+      "action": "moved",
+      "bytes": 2,
+      "md5": "39D987FD8304752BBBEC0BD1AFD4B7F3",
+      "dupOf": null
+    },
+    {
+      "from": "工具\\setup.exe",
+      "to": "其他\\setup.exe",
+      "action": "moved",
+      "bytes": 500,
+      "md5": "F7231363B158D6CC16B648B283C20B31",
+      "dupOf": null
+    },
+    {
+      "from": "合同\\补充协议.docx",
+      "to": "文档\\补充协议.docx",
+      "action": "moved",
+      "bytes": 30,
+      "md5": "D6B2AF18BE04AF8F07D20A4A9D54A364",
+      "dupOf": null
+    },
+    {
+      "from": "合同\\租赁合同（终版）.pdf",
+      "to": "文档\\租赁合同（终版）.pdf",
+      "action": "moved",
+      "bytes": 200,
+      "md5": "694112CAA99D59D43E281ED8922AF272",
+      "dupOf": null
+    },
+    {
+      "from": "讲稿\\演讲稿 v3.pptx",
+      "to": "文档\\演讲稿 v3.pptx",
+      "action": "moved",
+      "bytes": 300,
+      "md5": "212B1C0ED03E718CD5DE9031BCEB693E",
+      "dupOf": null
+    },
+    {
+      "from": "截图\\屏幕截图 2026-12-13 101010 - 副本.png",
+      "to": "图片\\屏幕截图 2026-12-13 101010 - 副本.png",
+      "action": "moved",
+      "bytes": 500,
+      "md5": "B0774F79A0464E557933319E25B53A97",
+      "dupOf": null
+    },
+    {
+      "from": "截图\\屏幕截图 2026-12-13 101010.png",
+      "to": "重复\\屏幕截图 2026-12-13 101010.png",
+      "action": "moved-as-dup",
+      "bytes": 500,
+      "md5": "B0774F79A0464E557933319E25B53A97",
+      "dupOf": "截图\\屏幕截图 2026-12-13 101010 - 副本.png"
+    },
+    {
+      "from": "空\\空白.dat",
+      "to": "其他\\_空文件\\空白.dat",
+      "action": "moved",
+      "bytes": 0,
+      "md5": null,
+      "dupOf": null
+    },
+    {
+      "from": "空\\空文件.txt",
+      "to": "其他\\_空文件\\空文件.txt",
+      "action": "moved",
+      "bytes": 0,
+      "md5": null,
+      "dupOf": null
+    },
+    {
+      "from": "空\\另一个空.csv",
+      "to": "其他\\_空文件\\另一个空.csv",
+      "action": "moved",
+      "bytes": 0,
+      "md5": null,
+      "dupOf": null
+    },
+    {
+      "from": "临时\\tmp.tmp",
+      "to": "其他\\tmp.tmp",
+      "action": "moved",
+      "bytes": 2,
+      "md5": "46FA5A234958DBA55BD0B3726D0B405E",
+      "dupOf": null
+    },
+    {
+      "from": "录像\\会议录像.mp4",
+      "to": "视频\\会议录像.mp4",
+      "action": "moved",
+      "bytes": 2000,
+      "md5": "0C854F708459CEC436FF1E1B61497A1C",
+      "dupOf": null
+    },
+    {
+      "from": "录像\\片段.avi",
+      "to": "视频\\片段.avi",
+      "action": "moved",
+      "bytes": 900,
+      "md5": "5B51AC41FD1AC504166810741F40C1C8",
+      "dupOf": null
+    },
+    {
+      "from": "录像\\片段.mkv",
+      "to": "视频\\片段.mkv",
+      "action": "moved",
+      "bytes": 1100,
+      "md5": "5FCFEB91F95E7F01C60A2E19EB5D51EA",
+      "dupOf": null
+    },
+    {
+      "from": "录像\\片段二.mp4",
+      "to": "视频\\片段二.mp4",
+      "action": "moved",
+      "bytes": 950,
+      "md5": "F786F08C9693CF914290B6515D418B0C",
+      "dupOf": null
+    },
+    {
+      "from": "录像\\演示.mov",
+      "to": "视频\\演示.mov",
+      "action": "moved",
+      "bytes": 1500,
+      "md5": "A849130CE9C4A66F378E22B34AD5B2E3",
+      "dupOf": null
+    },
+    {
+      "from": "配置\\config.json",
+      "to": "其他\\config.json",
+      "action": "moved",
+      "bytes": 2,
+      "md5": "417C4FA3B4135A6C64E05F8D35F71648",
+      "dupOf": null
+    },
+    {
+      "from": "日志\\app.log",
+      "to": "其他\\app.log",
+      "action": "moved",
+      "bytes": 25,
+      "md5": "E540A47FAB167CC5316EFF6A7292A53B",
+      "dupOf": null
+    },
+    {
+      "from": "数据\\成绩单.csv",
+      "to": "表格\\成绩单.csv",
+      "action": "moved",
+      "bytes": 12,
+      "md5": "591AD2B36B0D5028A8F3BBFCED133DEC",
+      "dupOf": null
+    },
+    {
+      "from": "数据\\成绩单.tsv",
+      "to": "表格\\成绩单.tsv",
+      "action": "moved",
+      "bytes": 12,
+      "md5": "3E5AF7B638767836A5233DDEBFA96C92",
+      "dupOf": null
+    },
+    {
+      "from": "数据\\raw.dat",
+      "to": "其他\\raw.dat",
+      "action": "moved",
+      "bytes": 64,
+      "md5": "C95EBC6A996178F954CC930EF7A6DFD2",
+      "dupOf": null
+    },
+    {
+      "from": "说明\\说明 文档.txt",
+      "to": "文档\\说明 文档.txt",
+      "action": "moved",
+      "bytes": 3,
+      "md5": "1F7737302A7894EE3EC19D62230238AE",
+      "dupOf": null
+    },
+    {
+      "from": "说明\\README.txt",
+      "to": "文档\\README.txt",
+      "action": "moved",
+      "bytes": 3,
+      "md5": "772960E9C01D0695D22B24B1FB3F8191",
+      "dupOf": null
+    },
+    {
+      "from": "素材\\banner.webp",
+      "to": "图片\\banner.webp",
+      "action": "moved",
+      "bytes": 120,
+      "md5": "70DB7BFBDE07EC87EE65D34E79371011",
+      "dupOf": null
+    },
+    {
+      "from": "素材\\icon.bmp",
+      "to": "图片\\icon.bmp",
+      "action": "moved",
+      "bytes": 15,
+      "md5": "672E22F2AE86C75D1BA4B1EC74A56453",
+      "dupOf": null
+    },
+    {
+      "from": "素材\\logo.png",
+      "to": "图片\\logo.png",
+      "action": "moved",
+      "bytes": 9,
+      "md5": "E04BA80EC8E250CFE2A14205D8B27C60",
+      "dupOf": null
+    },
+    {
+      "from": "素材\\logo.svg",
+      "to": "图片\\logo.svg",
+      "action": "moved",
+      "bytes": 6,
+      "md5": "C01449BE4DB554C8D8A3F08C284DC7AE",
+      "dupOf": null
+    },
+    {
+      "from": "统计\\明细.csv",
+      "to": "表格\\明细.csv",
+      "action": "moved",
+      "bytes": 55,
+      "md5": "6445DC9444003A1BB83DEBEE93E106B0",
+      "dupOf": null
+    },
+    {
+      "from": "统计\\人数统计.xls",
+      "to": "表格\\人数统计.xls",
+      "action": "moved",
+      "bytes": 20,
+      "md5": "27834DB9217D9B6BDEB4E22BB11916D1",
+      "dupOf": null
+    },
+    {
+      "from": "预算\\2026预算-旧.xlsx",
+      "to": "表格\\2026预算-旧.xlsx",
+      "action": "moved",
+      "bytes": 85,
+      "md5": "7EC14F9333EA0DC9B8145A8DCF9EFE9D",
+      "dupOf": null
+    },
+    {
+      "from": "预算\\2026预算.xlsx",
+      "to": "表格\\2026预算.xlsx",
+      "action": "moved",
+      "bytes": 90,
+      "md5": "2F4B3AAE4B136278372D9BE102500E0F",
+      "dupOf": null
+    },
+    {
+      "from": "照片\\IMG_0001.jpg",
+      "to": "图片\\IMG_0001.jpg",
+      "action": "moved",
+      "bytes": 800,
+      "md5": "CD45F8E2E03369A9FCCBD4C8EE18300C",
+      "dupOf": null
+    },
+    {
+      "from": "照片\\IMG_0002.jpeg",
+      "to": "图片\\IMG_0002.jpeg",
+      "action": "moved",
+      "bytes": 700,
+      "md5": "442D52ACF749D0C76CA387AD7E9B8286",
+      "dupOf": null
+    },
+    {
+      "from": "a\\同名.txt",
+      "to": "文档\\同名.txt",
+      "action": "moved",
+      "bytes": 5,
+      "md5": "73F1D6F8DDABE7968A8CAA8B86F3F302",
+      "dupOf": null
+    },
+    {
+      "from": "b\\同名.txt",
+      "to": "文档\\同名-2.txt",
+      "action": "moved-renamed",
+      "bytes": 6,
+      "md5": "6863846907870FE2CBD817522F540823",
+      "dupOf": null
+    },
+    {
+      "from": "c\\同名.txt",
+      "to": "文档\\同名-3.txt",
+      "action": "moved-renamed",
+      "bytes": 7,
+      "md5": "9865FAD38EB93BD627031D6EE2262862",
+      "dupOf": null
+    },
+    {
+      "from": "d\\同名-2.txt",
+      "to": "文档\\同名-2-2.txt",
+      "action": "moved-renamed",
+      "bytes": 8,
+      "md5": "B731F8BD5F50B5DCB3B7E9B32AE8453C",
+      "dupOf": null
+    },
+    {
+      "from": "e\\同名.pdf",
+      "to": "文档\\同名.pdf",
+      "action": "moved",
+      "bytes": 4,
+      "md5": "4C150E64B4BFF5A4B2A3777771C990BB",
+      "dupOf": null
+    }
+  ]
+}

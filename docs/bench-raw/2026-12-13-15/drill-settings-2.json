@@ -1,0 +1,93 @@
+{
+  "ok": true,
+  "window": "w-348456106",
+  "switchName": "启动豆包时打开新对话",
+  "out": "E:\\target-drill\\ui2",
+  "readyMs": 15232,
+  "nodesPanel": 508,
+  "nodesAfterClose": 507,
+  "panelAliveAfterToggle": true,
+  "panelAliveAfterRevert": true,
+  "invokeToggle1": {
+    "ok": false,
+    "ref": 464,
+    "count": 508,
+    "why": "NO_PATTERN"
+  },
+  "invokeToggle2": {
+    "ok": false,
+    "ref": 464,
+    "count": 508,
+    "why": "NO_PATTERN"
+  },
+  "closeVia": "invoke-关闭",
+  "shots": [
+    {
+      "file": "A-改前.png",
+      "w": 2262,
+      "h": 1376,
+      "ok": true
+    },
+    {
+      "file": "B-改后.png",
+      "w": 2262,
+      "h": 1376,
+      "ok": true
+    },
+    {
+      "file": "C-复原后.png",
+      "w": 2262,
+      "h": 1376,
+      "ok": true
+    },
+    {
+      "file": "D-关闭后.png",
+      "w": 2262,
+      "h": 1376,
+      "ok": true
+    }
+  ],
+  "diff_A_B": {
+    "sampled": 86710,
+    "diff": 6,
+    "pct": 0.01
+  },
+  "diff_A_C": {
+    "sampled": 86710,
+    "diff": 7,
+    "pct": 0.01
+  },
+  "diff_A_D": {
+    "sampled": 86710,
+    "diff": 84459,
+    "pct": 97.4
+  },
+  "verdict": {
+    "changed": false,
+    "revertedExactly": true,
+    "panelClosed": false
+  },
+  "totalMs": 106393,
+  "timeline": [
+    {
+      "step": "panel-open",
+      "atMs": 53315
+    },
+    {
+      "step": "shot-A",
+      "atMs": 75739
+    },
+    {
+      "step": "shot-B",
+      "atMs": 81909
+    },
+    {
+      "step": "shot-C",
+      "atMs": 89875
+    },
+    {
+      "step": "shot-D",
+      "atMs": 104231
+    }
+  ]
+}

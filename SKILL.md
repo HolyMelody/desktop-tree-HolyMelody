@@ -425,11 +425,21 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 | `ocr` | 纯图像、无文本层 | `ocr_rapid.ps1` |
 | `elevate` | 需要管理员 | `elevate.ps1` |
 | `offscreen` | 要用户完全看不见（Win32 应用）：离屏语义执行，输入注入不通 | `offscreen.ps1 -App <exe>` + `handc --pipe offhand` |
+| `archive` | 整理一堆文件：按类型归档、去重、处理重名、出报告、可重跑 | `archive.ps1 -Root <目录> -Out <目录> [-DryRun]`；先 `-DryRun` 看清单 |
 | `bench` | 量"谁更快"，横向复跑五个引擎 | `bench\bench_rivals.py`，见 `references\cross-bench.md` |
 
 **调用约定（硬约束）：** 每步不要新起解释器——一次进程启动 2.2–2.6 s，比干活的 16 ms 贵两个数量级。
 单步走常驻（`hand -Serve` 管道）；连不上就一次进程里跑 K 步（K=20 约 126 ms/步）；
 `fastsh` 的收益同样来自"不派生新 shell"，它适合十几条独立命令，不适合替代 UIA。
+
+**动作之后必须重新观测，ref 用一次就作废。** 实测代价：点完一个分类按钮后面板重绘，ref 全体平移，
+继续用旧 ref 点下一个按钮 → 点到别处、面板被点没、页面被切走。同理，`invoke` 返回
+`{"ok":true,"delivered":"unverified"}` 只代表"投递了"：在豆包的开关上实测过 `ok:true` 配 **0.00% 像素变化**
+（86 710 个采样点）。判生效要么读回值，要么比像素，别信返回值。
+
+**Electron 客户端的设置面板基本改不动。** 开关在能力探测里自称 `acts=value,toggle`，真调用大半
+`NO_PATTERN`，偶发"成功"也没有任何可见变化——见 `docs\方法谱系与代价测量.md` 8.17 靶子 A。
+这类窗口要么走 CDP，要么坐标点击（会动指针、会抢前台），语义通道不要抱期望。
 
 `fastsh` 的三十余个内置命令说明留在它自己的 `SKILL.md` 里，本文件只留路由，不复制一份——
 两份说明必然不同步，路由表同步一处就够了。

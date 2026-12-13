@@ -1,0 +1,56 @@
+{
+  "ok": true,
+  "window": "w-348456106",
+  "out": "E:\\target-drill\\ui3",
+  "toggleCount": 5,
+  "target": {
+    "ref": 461,
+    "type": "Button",
+    "name": "",
+    "acts": "value,toggle"
+  },
+  "labelGuess": "开机自动启动",
+  "invoke1": {
+    "ok": true,
+    "via": "uia",
+    "delivered": "unverified"
+  },
+  "invoke2": {
+    "ok": true,
+    "via": "uia",
+    "delivered": "unverified"
+  },
+  "target2": {
+    "ref": 481,
+    "name": "",
+    "acts": "value,toggle"
+  },
+  "diff_A_B": {
+    "sampled": 86710,
+    "diff": 0,
+    "pct": 0.0
+  },
+  "diff_A_C": {
+    "sampled": 86710,
+    "diff": 0,
+    "pct": 0.0
+  },
+  "verdict": {
+    "changed": false,
+    "reverted": true
+  },
+  "totalMs": 28709,
+  "log": [
+    {
+      "step": "panel-open",
+      "atMs": 11887,
+      "nodes": 507
+    },
+    {
+      "step": "probe-patterns",
+      "atMs": 16957,
+      "nodes": 507,
+      "toggleCount": 5
+    }
+  ]
+}
