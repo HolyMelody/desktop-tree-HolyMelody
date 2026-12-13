@@ -336,6 +336,52 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 - 客户端版 Windows 只有一个交互会话额度，所以"无人值守（独占会话）"做不到；
   能做到的是"后台语义操作"，也就是本 skill 的 L0 路径。
 
+## 提权：装一次，之后不再弹 UAC
+
+**规则：任何一步需要管理员权限，先跑 `elevate.ps1 -Op status`。`task_exists` 为 false 就停下，
+告诉用户"双击桌面『设置管理员任务.cmd』，只需一次"，然后等。不要自己找办法绕过 UAC，也不要用
+`Start-Process -Verb RunAs` 反复触发弹窗——那不是解决问题，是把问题推给用户。**
+
+| 动作 | 命令 |
+|---|---|
+| 查状态（每次涉权前必跑） | `pwsh -NoProfile -File elevate.ps1 -Op status` |
+| 看可跑哪些脚本 | `-Op list` |
+| 跑一个已批准的提权动作 | `-Op run -Job 01-self-test.ps1` |
+| 装 / 重装（用户点一次） | 桌面 `设置管理员任务.cmd` |
+
+实现方式：计划任务 `HolyMelody-AgentElevated`（最高权限、按需触发）+ 队列文件。
+用户级进程把任务名写进 `%LOCALAPPDATA%\HolyMelody\elevate\job.json`，`schtasks /run` 触发，
+提权进程读结果回写 `result.json`。**全程无 UAC 弹窗**，因为任务主体已经是管理员上下文。
+
+安全边界（别改）：队列目录用户可写，所以提权进程**只执行 `C:\Program Files\HolyMelody\jobs\`
+里的脚本**，队列里携带的代码一律不跑。要新增一个提权动作，就把脚本放进 jobs 目录——那一步需要
+管理员，也就是再点一次安装入口。这条约束换来的是"能触发的动作集合恒等于批准过的集合"，
+而不是给本机留一个任意命令的管理员后门。
+
+已知边界：家庭版没有 gpedit，但计划任务可用；任务只在用户登录时运行（`Interactive`），
+不是系统服务，所以无人值守的锁屏场景要另测。
+
+## 工具箱：一个入口，多条通道
+
+调用前先分型，别把所有事都塞给 UIA：
+
+| 通道 | 用在 | 入口 |
+|---|---|---|
+| `hand` | 窗口内有控件、要快（10–30 ms/步） | `hand.ps1 -Serve` + 管道 |
+| `fastsh` | 批量文件 / 文本 / 多命令 / 构建，**没有 UIA、不能提权** | `C:\Users\xyh\AppData\Local\fastsh\fastsh.exe`，说明见 `..\fastsh\SKILL.md` |
+| `cli` | 有现成 CLI 的活（git、7z、Office COM） | `route.ps1 -Action <name>` |
+| `uia` | hand 不可用时的整树读 | `look.ps1` / `dump.ps1` |
+| `cdp` | Chromium / Electron（无标准控件） | `cdp.ps1` |
+| `ocr` | 纯图像、无文本层 | `ocr_rapid.ps1` |
+| `elevate` | 需要管理员 | `elevate.ps1` |
+
+**调用约定（硬约束）：** 每步不要新起解释器——一次进程启动 2.2–2.6 s，比干活的 16 ms 贵两个数量级。
+单步走常驻（`hand -Serve` 管道）；连不上就一次进程里跑 K 步（K=20 约 126 ms/步）；
+`fastsh` 的收益同样来自"不派生新 shell"，它适合十几条独立命令，不适合替代 UIA。
+
+`fastsh` 的三十余个内置命令说明留在它自己的 `SKILL.md` 里，本文件只留路由，不复制一份——
+两份说明必然不同步，路由表同步一处就够了。
+
 ## 参考文档
 
 - `references/electron.md` — Chromium / Electron 三型分型、实测读数、三种解法与出处
