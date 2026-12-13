@@ -469,6 +469,7 @@ pwsh -NoProfile -File "$s\doctor.ps1" -Group elevate,runtime   # 只查某几组
 | `archive` | 整理一堆文件：按类型归档、去重、处理重名、出报告、可重跑 | `archive.ps1 -Root <目录> -Out <目录> [-DryRun]`；先 `-DryRun` 看清单 |
 | `drive` | **一整件事**：多步 + 自动判完成 + 失败重试 + 出报告 | `drive.ps1 -Task task.json`，任务写法见下节 |
 | `click` | 语义通道报了 ok 但目标没动（自绘/Chromium 开关）：合成点击或真指针点击 | `handc --json '{"op":"click","window":"w-xxx","name":"开关名","mode":"post"}'` |
+| `onboard` | 首次使用一个应用：建档（通道 + 能力普查 + 失效触发器），之后查档不重探；回写经验留 `.bak` 可回滚 | `onboard.ps1 -Window w-xxx`（`-Check` 查新鲜度 exit 0/3/4；`-App <名> -MergeQuirkCode <码> -MergeQuirkNote <话>` 回写；`-MarkUse`；`-List`） |
 | `bench` | 量"谁更快"，横向复跑五个引擎 | `bench\bench_rivals.py`，见 `references\cross-bench.md` |
 
 **调用约定（硬约束）：** 每步不要新起解释器——一次进程启动 2.2–2.6 s，比干活的 16 ms 贵两个数量级。
@@ -547,6 +548,8 @@ frame→client 的 offset 用 `GetWindowRect`/`ClientToScreen` 现场算（豆�
 判据写法上有一条实测教训：**判据写严了会造假失败**。同一次任务里，动作确实成功（控件写了 `SNAP 选项A=False; 选项B=True; 选项C=False`），但判据写成整行相等 `SNAP 选项B=True` 就判 FAIL。判据要比真值松一格（只匹配关键片段），别把整行当等号。
 
 **失败契约（纲领层接口）**：报告顶层新增 `failures[]`，每条失败步骤给 `{code, evidence, triedChannels, nextSuggestions}`。`code` 是机器判读键：`LOCATE_NOT_FOUND`（树里没有）/ `LOCATE_*`（定位层出错，先核窗口还在不在——窗口重建后 id 会变）/ `NO_PATTERN`（自绘控件，改坐标点击）/ `VERIFY_FAIL`（先怀疑判据过严）/ `HAND_UNAVAILABLE` / `EXIT_n`（exec 看输出）/ `ACTION_ERROR` / `BUDGET_EXCEEDED`。`nextSuggestions` 按台账教训排好、逐条带编号——上层编排（人或模型）据此换通道或写档案；**建议只是建议，采纳与否仍要过判据**。契约不做额外观测（evidence 只汇编已发生的尝试），失败路径保持便宜。
+
+**档案层（`onboard.ps1`）**：首次使用一个应用先建档——route 的通道判断 + 进程内 UIA 能力普查（invoke/toggle/value 计数），存 `notes\profiles\<app>.json`（本机状态，不入库）。失效触发器：exe 版本变 / 窗口类名变（`-Check`，exit 0=新 3=过期 4=无档）——窗口重建、应用升级后自动过期，其余情况快路零损耗。学到的经验用 `-MergeQuirkCode/-MergeQuirkNote` 回写，先写 `.bak` 再改，audit.log 留一行摘要；**回滚 = 把 .bak 复制回去**。注意：能力普查反映的是建档那一刻的窗口状态（比如设置面板关着时 toggle=0），只作参考不作判据。route/drive 热路径读档尚未接线。
 
 ## 参考文档
 
