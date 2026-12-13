@@ -1,0 +1,148 @@
+{
+  "task": "recover: 八步任务，中间把窗口最小化三步再还原",
+  "server": "ready",
+  "steps": 8,
+  "passed": 8,
+  "p_hat": 1.0,
+  "totalMs": 11995,
+  "budgetMs": 90000,
+  "msPerStep": 1499,
+  "rows": [
+    {
+      "id": "s1-A-on",
+      "op": "invoke",
+      "ok": true,
+      "attempts": 1,
+      "ms": 814,
+      "why": "判据通过：日志命中 1 行",
+      "detail": [
+        {
+          "attempt": 1,
+          "actOk": true,
+          "ok": true,
+          "ms": 810,
+          "why": "判据通过：日志命中 1 行"
+        }
+      ]
+    },
+    {
+      "id": "s2-B-on",
+      "op": "invoke",
+      "ok": true,
+      "attempts": 1,
+      "ms": 432,
+      "why": "判据通过：日志命中 1 行",
+      "detail": [
+        {
+          "attempt": 1,
+          "actOk": true,
+          "ok": true,
+          "ms": 432,
+          "why": "判据通过：日志命中 1 行"
+        }
+      ]
+    },
+    {
+      "id": "s3-minimize",
+      "op": "exec",
+      "ok": true,
+      "attempts": 1,
+      "ms": 4739,
+      "why": "判据通过：文件在",
+      "detail": [
+        {
+          "attempt": 1,
+          "actOk": true,
+          "ok": true,
+          "ms": 4739,
+          "why": "判据通过：文件在"
+        }
+      ]
+    },
+    {
+      "id": "s4-C-on",
+      "op": "invoke",
+      "ok": true,
+      "attempts": 1,
+      "ms": 415,
+      "why": "判据通过：日志命中 1 行",
+      "detail": [
+        {
+          "attempt": 1,
+          "actOk": true,
+          "ok": true,
+          "ms": 415,
+          "why": "判据通过：日志命中 1 行"
+        }
+      ]
+    },
+    {
+      "id": "s5-A-off",
+      "op": "invoke",
+      "ok": true,
+      "attempts": 1,
+      "ms": 410,
+      "why": "判据通过：日志命中 1 行",
+      "detail": [
+        {
+          "attempt": 1,
+          "actOk": true,
+          "ok": true,
+          "ms": 410,
+          "why": "判据通过：日志命中 1 行"
+        }
+      ]
+    },
+    {
+      "id": "s6-restore",
+      "op": "exec",
+      "ok": true,
+      "attempts": 1,
+      "ms": 4311,
+      "why": "判据通过：文件在",
+      "detail": [
+        {
+          "attempt": 1,
+          "actOk": true,
+          "ok": true,
+          "ms": 4311,
+          "why": "判据通过：文件在"
+        }
+      ]
+    },
+    {
+      "id": "s7-B-off",
+      "op": "invoke",
+      "ok": true,
+      "attempts": 1,
+      "ms": 438,
+      "why": "判据通过：日志命中 1 行",
+      "detail": [
+        {
+          "attempt": 1,
+          "actOk": true,
+          "ok": true,
+          "ms": 438,
+          "why": "判据通过：日志命中 1 行"
+        }
+      ]
+    },
+    {
+      "id": "s8-C-off",
+      "op": "invoke",
+      "ok": true,
+      "attempts": 1,
+      "ms": 415,
+      "why": "判据通过：日志命中 1 行",
+      "detail": [
+        {
+          "attempt": 1,
+          "actOk": true,
+          "ok": true,
+          "ms": 415,
+          "why": "判据通过：日志命中 1 行"
+        }
+      ]
+    }
+  ]
+}

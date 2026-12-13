@@ -54,9 +54,9 @@ $log = Join-Path $Base 'ui-toggle.log'
 if (Test-Path $log) { Remove-Item -LiteralPath $log -Force }
 $form = Start-Process pwsh -ArgumentList @('-NoProfile', '-STA', '-File', (Join-Path $root 'bench\toggle_target.ps1'), '-Log', $log) -PassThru
 Start-Sleep -Milliseconds 2500
-$h = (Get-Process -Id $form.Id).MainWindowHandle
-if (-not $h -or $h -eq 0) { throw '控件窗口没起来' }
-$wid = 'w-' + [int64]$h
+. (Join-Path $root 'bench\_win.ps1')
+$wid = Find-WindowId -ProcessId $form.Id -ClassLike 'WindowsForms10'
+if (-not $wid) { throw '找不到窗体句柄' }
 
 $task = [ordered]@{
   name     = 'ui: 三个开关逐个切换并核对'
