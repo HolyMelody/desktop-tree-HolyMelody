@@ -35,6 +35,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Task,
   [string]$PipeName = 'desktop-tree-hand',
   [switch]$NoAutoServe,
+  [switch]$RecordProfileFailures,
   [switch]$Json,
   [string]$Out
 )
@@ -295,6 +296,20 @@ function Get-FailureContract($Step, $Channels, $Attempts, [string]$Why) {
   }
 }
 
+function Resolve-WindowProcessName([string]$WindowId) {
+  if ($WindowId -notmatch '^w-(\d+)$') { return $null }
+  if (-not ('DriveProfile.Native' -as [type])) {
+    Add-Type -Namespace DriveProfile -Name Native -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint pid);'
+  }
+  $hwnd = [IntPtr][int64]$Matches[1]
+  $windowProcessId = [uint32]0
+  [void][DriveProfile.Native]::GetWindowThreadProcessId($hwnd, [ref]$windowProcessId)
+  if ($windowProcessId -eq 0) { return $null }
+  $proc = Get-Process -Id $windowProcessId -ErrorAction SilentlyContinue
+  if ($proc) { return $proc.ProcessName }
+  return $null
+}
+
 # ---------------------------------------------------------------- 主循环
 if (-not (Test-Path -LiteralPath $Task)) { throw "找不到任务文件：$Task" }
 $job = Get-Content -LiteralPath $Task -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -457,6 +472,42 @@ $report = [pscustomobject]@{
   rows        = $rows
   failures    = $failures
 }
+
+$profileWritebacks = @()
+if ($RecordProfileFailures -and $failures.Count -gt 0) {
+  $groups = @{}
+  foreach ($entry in $failures) {
+    $step = $job.steps | Where-Object { [string]$_.id -eq [string]$entry.id } | Select-Object -First 1
+    $windowId = [string]$entry.failure.evidence.window
+    if (-not $windowId -and $step) { $windowId = [string]$step.window }
+    if (-not $windowId -and $step -and $step.via) {
+      $windowId = [string](@($step.via | Where-Object window | Select-Object -ExpandProperty window -First 1)[0])
+    }
+    $appKey = Resolve-WindowProcessName $windowId
+    if (-not $appKey) {
+      $profileWritebacks += [pscustomobject]@{status='SKIPPED_NO_LIVE_WINDOW_PROCESS';stepId=$entry.id;failureCode=$entry.failure.code}
+      continue
+    }
+    $code = [string]$entry.failure.code
+    $key = $appKey + '|' + $code
+    if (-not $groups.ContainsKey($key)) { $groups[$key] = [pscustomobject]@{app=$appKey;code=$code;count=0} }
+    $groups[$key].count++
+  }
+  $onboardScript = Join-Path $root 'onboard.ps1'
+  $pwshPath = Join-Path $PSHOME 'pwsh.exe'
+  foreach ($group in $groups.Values) {
+    try {
+      $writeOutput = & $pwshPath -NoProfile -File $onboardScript -RecordFailure -App $group.app -FailureCode $group.code -FailureCount $group.count -Json 2>&1
+      $writeExit = $LASTEXITCODE
+      $writeResult = (($writeOutput | Select-Object -Last 1) -join '') | ConvertFrom-Json
+      $writeStatus = if ($writeExit -eq 0 -and $writeResult.status -eq 'RECORDED') { 'RECORDED' } elseif ($writeExit -eq 4 -and $writeResult.status -eq 'NO_PROFILE') { 'SKIPPED_NO_PROFILE' } else { 'WRITE_FAILED' }
+      $profileWritebacks += [pscustomobject]@{status=$writeStatus;app=$group.app;failureCode=$group.code;count=$group.count;failures=$writeResult.failures;backup=$writeResult.backup;detail=$(if ($writeStatus -eq 'WRITE_FAILED') { ($writeOutput -join ' ') } else { $null })}
+    } catch {
+      $profileWritebacks += [pscustomobject]@{status='WRITE_FAILED';app=$group.app;failureCode=$group.code;count=$group.count;detail=$_.Exception.Message}
+    }
+  }
+}
+$report | Add-Member -NotePropertyName profileWritebacks -NotePropertyValue @($profileWritebacks) -Force
 
 if ($Out) { $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $Out -Encoding UTF8 }
 

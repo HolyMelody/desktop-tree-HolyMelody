@@ -13,7 +13,7 @@ function Get-CpuSamples([int]$Count = 3) {
   catch { return @() }
 }
 $records = [Collections.Generic.List[object]]::new()
-foreach ($mode in @('files', 'ui', 'recover', 'rebuild', 'mcp', 'decision', 'profile')) {
+foreach ($mode in @('files', 'ui', 'recover', 'rebuild', 'mcp', 'decision', 'profile', 'failure-profile')) {
   $cpuBefore = @(Get-CpuSamples)
   $sw = [Diagnostics.Stopwatch]::StartNew()
   if ($mode -eq 'recover') {
@@ -26,12 +26,14 @@ foreach ($mode in @('files', 'ui', 'recover', 'rebuild', 'mcp', 'decision', 'pro
     & pwsh -NoProfile -File (Join-Path $root 'bench/decision_smoke.ps1') -Base $Base
   } elseif ($mode -eq 'profile') {
     & pwsh -NoProfile -File (Join-Path $root 'bench/profile_mark_use_smoke.ps1') -Base (Join-Path $Base 'profile-governance')
+  } elseif ($mode -eq 'failure-profile') {
+    & pwsh -NoProfile -File (Join-Path $root 'bench/drive_profile_failure_smoke.ps1') -Base (Join-Path $Base 'drive-profile-failure')
   } else {
     & pwsh -NoProfile -File (Join-Path $root 'bench/drill_drive.ps1') -Mode $mode -Base $Base
   }
   $exitCode = $LASTEXITCODE
   $sw.Stop()
-  $reportPath = switch ($mode) { 'mcp' {Join-Path $Base 'mcp-smoke.json'} 'decision' {Join-Path $Base 'decision-smoke.json'} 'profile' {Join-Path $Base 'profile-governance/profile-mark-use-smoke.json'} default {Join-Path $Base ("report-$mode.json")} }
+  $reportPath = switch ($mode) { 'mcp' {Join-Path $Base 'mcp-smoke.json'} 'decision' {Join-Path $Base 'decision-smoke.json'} 'profile' {Join-Path $Base 'profile-governance/profile-mark-use-smoke.json'} 'failure-profile' {Join-Path $Base 'drive-profile-failure/drive-profile-failure-smoke.json'} default {Join-Path $Base ("report-$mode.json")} }
   if ($exitCode -ne 0 -or -not (Test-Path -LiteralPath $reportPath)) { throw "$mode 基线执行失败，exit=$exitCode" }
   $state = Get-Content -LiteralPath $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
   if ($mode -eq 'mcp') {
@@ -43,6 +45,9 @@ foreach ($mode in @('files', 'ui', 'recover', 'rebuild', 'mcp', 'decision', 'pro
   } elseif ($mode -eq 'profile') {
     if ($state.assertions -ne 12 -or $state.assertionsPassed -ne 12 -or $state.freshExit -ne 0 -or $state.freshVerdict -ne 'FRESH' -or $state.staleExit -ne 3 -or $state.staleVerdict -ne 'STALE' -or $state.backupCount -ne 3 -or $state.distinctBackupNames -ne 3 -or $state.auditLines -ne 3 -or $state.rollbackMarkUseUses -ne 6 -or $state.mergeRollbackFailures -ne 0 -or $state.mergeRollbackQuirks -ne 0 -or $state.windowVisible) { throw 'profile governance smoke readback failed' }
     $records.Add([pscustomobject]@{mode=$mode;outcome='profile_governance_assertions';steps=$state.assertions;passed=$state.assertionsPassed;p_hat=$null;metricKind='assertions_not_task_success_rate';taskMs=$null;wallMs=$sw.ElapsedMilliseconds;cpuBeforePercent=$cpuBefore;report=$reportPath})
+  } elseif ($mode -eq 'failure-profile') {
+    if ($state.assertions -ne 13 -or $state.assertionsPassed -ne 13 -or $state.failureCode -ne 'LOCATE_NOT_FOUND' -or $state.profileFailuresAfter -ne 6 -or $state.backupFailures -ne 5 -or $state.noProfileStatus -ne 'SKIPPED_NO_PROFILE' -or $state.noProfileCreated -or $state.disabledWritebacks -ne 0 -or $state.disabledProfileFailures -ne 5) { throw 'drive failure profile writeback smoke readback failed' }
+    $records.Add([pscustomobject]@{mode=$mode;outcome='expected_failure_with_profile_stats_writeback';steps=1;passed=0;p_hat=0.0;taskMs=$state.driveWallMs;wallMs=$sw.ElapsedMilliseconds;cpuBeforePercent=$cpuBefore;failureCode=$state.failureCode;profileWritebackStatus='RECORDED';report=$reportPath})
   } else {
     if ($state.steps -lt 1 -or $state.passed -ne $state.steps -or $state.p_hat -ne 1.0 -or $state.failures.Count -ne 0) { throw "$mode 基线判据失败：$($state.passed)/$($state.steps), p_hat=$($state.p_hat)" }
     $records.Add([pscustomobject]@{ mode=$mode; outcome='positive'; steps=$state.steps; passed=$state.passed; p_hat=$state.p_hat; taskMs=$state.totalMs; wallMs=$sw.ElapsedMilliseconds; cpuBeforePercent=$cpuBefore; report=$reportPath })
@@ -73,6 +78,6 @@ $summary = [ordered]@{ schemaVersion=2; timestamp=(Get-Date).ToString('o'); powe
 $summaryPath = Join-Path $Base 'baseline-summary.json'
 $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
 $readback = Get-Content -LiteralPath $summaryPath -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($readback.schemaVersion -ne 2 -or $readback.runs.Count -ne 13 -or -not $readback.allCriteriaPassed) { throw '汇总文件复读判据不符' }
+if ($readback.schemaVersion -ne 2 -or $readback.runs.Count -ne 14 -or -not $readback.allCriteriaPassed) { throw '汇总文件复读判据不符' }
 Write-Output "BASELINE_PASS summary=$summaryPath base=$Base"
 foreach ($run in $readback.runs) { Write-Output ("{0}: {1} {2}/{3} p_hat={4} taskMs={5} wallMs={6} CPU={7}" -f $run.mode,$run.outcome,$run.passed,$run.steps,$run.p_hat,$run.taskMs,$run.wallMs,($run.cpuBeforePercent -join ',')) }

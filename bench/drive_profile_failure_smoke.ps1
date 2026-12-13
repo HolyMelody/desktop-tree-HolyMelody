@@ -1,0 +1,83 @@
+﻿[CmdletBinding()]
+param([string]$Base)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+if (-not $Base) { $Base = Join-Path $env:TEMP ('drive-profile-failure-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
+$Base = [IO.Path]::GetFullPath($Base)
+if (Test-Path -LiteralPath $Base) { throw "Fixture directory already exists: $Base" }
+$null = New-Item -ItemType Directory -Path $Base -Force
+$fixture = Join-Path $Base 'fixture'
+New-Item -ItemType Directory -Path $fixture -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $root 'scripts') -Destination (Join-Path $fixture 'scripts') -Recurse
+$profileDir = Join-Path $fixture 'notes/profiles'
+$null = New-Item -ItemType Directory -Path $profileDir -Force
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -Namespace DriveProfileSmoke -Name Native -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindow(System.IntPtr h);'
+$form = [System.Windows.Forms.Form]::new()
+$form.Text = 'Hidden drive profile failure fixture'
+$hwnd = $form.Handle
+if (!$hwnd -or $form.Visible -or ![DriveProfileSmoke.Native]::IsWindow($hwnd)) { throw 'Hidden HWND fixture was not created' }
+$windowId = 'w-' + $hwnd.ToInt64()
+$process = Get-Process -Id $PID
+$appKey = $process.ProcessName
+$profilePath = Join-Path $profileDir ($appKey + '.json')
+$profile = [ordered]@{schemaVersion=1;app=$appKey;exeVersion=$process.FileVersion;windowClass='synthetic';profiledAt=(Get-Date).ToString('o');route=[ordered]@{channel='synthetic-safe'};census=[ordered]@{nodes=0};quirks=@([ordered]@{code='KEEP_ME';note='reviewed fixture'});stats=[ordered]@{uses=5;failures=5;aiInterventions=0;lastUsed=$null}}
+$profile | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $profilePath -Encoding UTF8
+$taskPath = Join-Path $Base 'missing-target-task.json'
+$task = [ordered]@{name='isolated missing target';budgetMs=30000;steps=@([ordered]@{id='missing';op='invoke';window=$windowId;name='NO_SUCH_CONTROL';retry=1;verify=[ordered]@{exists=[ordered]@{window=$windowId;name='NO_SUCH_CONTROL'}}})}
+$task | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $taskPath -Encoding UTF8
+$reportPath = Join-Path $Base 'drive-report.json'
+$pwsh = Join-Path $env:LOCALAPPDATA 'Microsoft/WindowsApps/pwsh.exe'
+$drivePath = Join-Path $fixture 'scripts/drive.ps1'
+$cpuCounter = (Get-Counter -ListSet Processor).Paths[0].Replace('(*)','(_Total)')
+$cpuBefore = (Get-Counter -Counter $cpuCounter -SampleInterval 1 -MaxSamples 1).CounterSamples.CookedValue
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$driveOutput = & $pwsh -NoProfile -File $drivePath -Task $taskPath -RecordProfileFailures -Json -Out $reportPath 2>&1
+$driveExit = $LASTEXITCODE
+$clock.Stop()
+if ($driveExit -ne 0) { throw "drive failed to write its report, exit=$driveExit output=$($driveOutput -join ' ')" }
+$report = Get-Content -LiteralPath $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$saved = Get-Content -LiteralPath $profilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+$backups = @(Get-ChildItem -LiteralPath $profileDir -Filter ($appKey + '.json.bak_*') -File)
+$auditPath = Join-Path $profileDir 'audit.log'
+$audit = @(Get-Content -LiteralPath $auditPath -Encoding UTF8)
+if ($report.steps -ne 1 -or $report.passed -ne 0 -or $report.p_hat -ne 0 -or $report.failures.Count -ne 1 -or $report.failures[0].failure.code -ne 'LOCATE_NOT_FOUND') { throw 'Drive negative report state did not match expected failure' }
+if ($report.profileWritebacks.Count -ne 1 -or $report.profileWritebacks[0].status -ne 'RECORDED' -or $report.profileWritebacks[0].failureCode -ne 'LOCATE_NOT_FOUND' -or $report.profileWritebacks[0].count -ne 1) { throw 'Drive profile writeback receipt mismatch' }
+if ($saved.stats.failures -ne 6 -or $saved.stats.uses -ne 5 -or $saved.route.channel -ne 'synthetic-safe' -or @($saved.quirks).Count -ne 1 -or $saved.quirks[0].code -ne 'KEEP_ME') { throw 'Profile counters or capability fields changed unexpectedly' }
+if ($backups.Count -ne 1) { throw "Expected one backup, found $($backups.Count)" }
+$backupState = Get-Content -LiteralPath $backups[0].FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($backupState.stats.failures -ne 5 -or $backupState.stats.uses -ne 5 -or $backupState.route.channel -ne 'synthetic-safe' -or $backupState.quirks[0].code -ne 'KEEP_ME') { throw 'Pre-write backup state mismatch' }
+if ($audit.Count -ne 1 -or $audit[0] -notmatch 'drive-failure code=LOCATE_NOT_FOUND count=1 bak=') { throw 'Audit failure summary mismatch' }
+
+# Restore the prior profile, then prove an absent profile is skipped and not created.
+Copy-Item -LiteralPath $backups[0].FullName -Destination $profilePath -Force
+Remove-Item -LiteralPath $profilePath -Force
+$noProfilePath = Join-Path $Base 'no-profile-report.json'
+$noProfileOutput = & $pwsh -NoProfile -File $drivePath -Task $taskPath -RecordProfileFailures -Json -Out $noProfilePath 2>&1
+$noProfileExit = $LASTEXITCODE
+if ($noProfileExit -ne 0) { throw "Drive no-profile negative report failed, exit=$noProfileExit output=$($noProfileOutput -join ' ')" }
+$noProfileReport = Get-Content -LiteralPath $noProfilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+$noProfileCreated = Test-Path -LiteralPath $profilePath
+if ($noProfileReport.profileWritebacks.Count -ne 1 -or $noProfileReport.profileWritebacks[0].status -ne 'SKIPPED_NO_PROFILE' -or $noProfileCreated) { throw 'Absent profile was created or not reported as skipped' }
+
+# A failed drive run without the opt-in must not edit the temporary profile.
+Copy-Item -LiteralPath $backups[0].FullName -Destination $profilePath -Force
+$disabledReportPath = Join-Path $Base 'disabled-report.json'
+$disabledOutput = & $pwsh -NoProfile -File $drivePath -Task $taskPath -Json -Out $disabledReportPath 2>&1
+$disabledExit = $LASTEXITCODE
+if ($disabledExit -ne 0) { throw "Drive disabled writeback report failed, exit=$disabledExit output=$($disabledOutput -join ' ')" }
+$disabledReport = Get-Content -LiteralPath $disabledReportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$unchanged = Get-Content -LiteralPath $profilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+if (@($disabledReport.profileWritebacks).Count -ne 0 -or $unchanged.stats.failures -ne 5 -or @(Get-ChildItem -LiteralPath $profileDir -Filter ($appKey + '.json.bak_*') -File).Count -ne 1) { throw 'Failure writeback was not opt-in' }
+
+# Restore the original in-memory fixture after all checks. It was isolated from notes/ and the user profile.
+$null = $form.Dispose()
+$cpuAfter = (Get-Counter -Counter $cpuCounter -SampleInterval 1 -MaxSamples 1).CounterSamples.CookedValue
+$clock2 = [Diagnostics.Stopwatch]::StartNew()
+$reportSummary = [ordered]@{schemaVersion=1;assertions=13;assertionsPassed=13;app=$appKey;window=$windowId;windowVisible=$false;failedTaskSteps=$report.steps;passedTaskSteps=$report.passed;failureCode=$report.failures[0].failure.code;attempts=$report.failures[0].failure.evidence.attempts;profileFailuresAfter=$saved.stats.failures;profileUsesAfter=$saved.stats.uses;quirkCodeAfter=$saved.quirks[0].code;backupFailures=$backupState.stats.failures;auditLines=$audit.Count;noProfileStatus=$noProfileReport.profileWritebacks[0].status;noProfileCreated=$noProfileCreated;disabledWritebacks=@($disabledReport.profileWritebacks).Count;disabledProfileFailures=$unchanged.stats.failures;driveWallMs=$clock.ElapsedMilliseconds;cpuBeforePct=[math]::Round($cpuBefore,1);cpuAfterPct=[math]::Round($cpuAfter,1);reportPath=$reportPath;profilePath=$profilePath;auditPath=$auditPath;taskContentPersisted=$false}
+$summaryPath = Join-Path $Base 'drive-profile-failure-smoke.json'
+$reportSummary | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
+$readback = Get-Content -LiteralPath $summaryPath -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($readback.assertions -ne 13 -or $readback.assertionsPassed -ne 13 -or $readback.failureCode -ne 'LOCATE_NOT_FOUND' -or $readback.profileFailuresAfter -ne 6 -or $readback.noProfileStatus -ne 'SKIPPED_NO_PROFILE' -or $readback.noProfileCreated -or $readback.disabledWritebacks -ne 0 -or $readback.disabledProfileFailures -ne 5 -or $readback.taskContentPersisted) { throw 'Drive profile failure summary readback mismatch' }
+Write-Output "DRIVE_PROFILE_FAILURE_PASS report=$summaryPath assertions=13/13 negative=0/1 code=LOCATE_NOT_FOUND profile=6 backup=5 noProfile=skipped disabled=unchanged"

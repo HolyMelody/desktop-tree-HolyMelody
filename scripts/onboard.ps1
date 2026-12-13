@@ -28,6 +28,9 @@ param(
   [switch]$List,
   [string]$MergeQuirkCode,
   [string]$MergeQuirkNote,
+  [switch]$RecordFailure,
+  [string]$FailureCode,
+  [ValidateRange(1,10000)][int]$FailureCount = 1,
   [switch]$MarkUse,
   [switch]$Json
 )
@@ -40,7 +43,7 @@ $routeScript = Join-Path $repoRoot 'scripts\route.ps1'
 if (-not (Test-Path -LiteralPath $profileDir)) { New-Item -ItemType Directory -Path $profileDir -Force | Out-Null }
 
 $ad = Join-Path $env:APPDATA 'npm\agent-desktop.ps1'
-if (-not (Test-Path -LiteralPath $ad)) { throw "找不到 agent-desktop: $ad" }
+if (-not (Test-Path -LiteralPath $ad) -and -not $RecordFailure) { throw "找不到 agent-desktop: $ad" }
 
 Add-Type -Namespace OB -Name Win -MemberDefinition @'
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder sb, int max);
@@ -94,6 +97,27 @@ function Save-Profile($profile, [string]$appKey, [switch]$Backup) {
 
 function Write-Audit([string]$line) {
   ("{0} {1}" -f (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'), $line) | Add-Content -LiteralPath $auditLog -Encoding UTF8
+}
+
+if ($RecordFailure) {
+  if (-not $App) { throw '-RecordFailure 需要 -App <进程名>' }
+  if ([IO.Path]::GetFileName($App) -ne $App -or $App -notmatch '^[A-Za-z0-9._ -]{1,128}$') { throw 'App 必须是单个应用进程名' }
+  if (-not $FailureCode -or $FailureCode -notmatch '^[A-Z][A-Z0-9_]{0,63}$') { throw 'FailureCode 格式无效' }
+  $appKey = $App
+  $profilePath = Get-ProfilePath $appKey
+  if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) {
+    [pscustomobject]@{ok=$false;status='NO_PROFILE';app=$appKey;failureCode=$FailureCode;count=$FailureCount} | ConvertTo-Json -Compress
+    exit 4
+  }
+  $profile = Get-Content -LiteralPath $profilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+  if (-not $profile.stats) { throw "档案缺少 stats：$profilePath" }
+  $saved = Save-Profile $profile $appKey -Backup
+  $stats = $profile.stats
+  $stats | Add-Member -Force -MemberType NoteProperty -Name failures -Value ([int]$stats.failures + $FailureCount)
+  $profile | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $saved.path -Encoding UTF8
+  Write-Audit "$appKey drive-failure code=$FailureCode count=$FailureCount bak=$($saved.bak ?? 'none')"
+  [pscustomobject]@{ok=$true;status='RECORDED';app=$appKey;failureCode=$FailureCode;count=$FailureCount;failures=$stats.failures;backup=$saved.bak} | ConvertTo-Json -Compress
+  return
 }
 
 # 进程内 UIA 能力普查：不经 serve 的 JSON 路径（#82），名字不求读对，只数"能做什么"。
