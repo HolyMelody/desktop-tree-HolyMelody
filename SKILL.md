@@ -546,6 +546,8 @@ frame→client 的 offset 用 `GetWindowRect`/`ClientToScreen` 现场算（豆�
 
 判据写法上有一条实测教训：**判据写严了会造假失败**。同一次任务里，动作确实成功（控件写了 `SNAP 选项A=False; 选项B=True; 选项C=False`），但判据写成整行相等 `SNAP 选项B=True` 就判 FAIL。判据要比真值松一格（只匹配关键片段），别把整行当等号。
 
+**失败契约（纲领层接口）**：报告顶层新增 `failures[]`，每条失败步骤给 `{code, evidence, triedChannels, nextSuggestions}`。`code` 是机器判读键：`LOCATE_NOT_FOUND`（树里没有）/ `LOCATE_*`（定位层出错，先核窗口还在不在——窗口重建后 id 会变）/ `NO_PATTERN`（自绘控件，改坐标点击）/ `VERIFY_FAIL`（先怀疑判据过严）/ `HAND_UNAVAILABLE` / `EXIT_n`（exec 看输出）/ `ACTION_ERROR` / `BUDGET_EXCEEDED`。`nextSuggestions` 按台账教训排好、逐条带编号——上层编排（人或模型）据此换通道或写档案；**建议只是建议，采纳与否仍要过判据**。契约不做额外观测（evidence 只汇编已发生的尝试），失败路径保持便宜。
+
 ## 参考文档
 
 - `references/electron.md` — Chromium / Electron 三型分型、实测读数、三种解法与出处

@@ -210,6 +210,72 @@ function Invoke-Action($step) {
   }
 }
 
+# ---------------------------------------------------------------- 失败契约（纲领层接口）
+# 上层编排（人或模型）读这份契约决定下一步：code 是机器判读的键；
+# evidence 只汇编"已经发生"的观测（失败路径不做额外观测，避免失败变贵）；
+# nextSuggestions 按台账教训排好、每条带编号——纲领可采纳可忽略，采纳与否仍要过判据。
+function Get-ChannelDesc($ch) {
+  $t = [string]$ch.op
+  if ($ch.name) { $t += "(name=$($ch.name))" }
+  elseif ($null -ne $ch.x -and $null -ne $ch.y) { $t += "(x=$($ch.x),y=$($ch.y),mode=$($ch.mode ?? 'post'))" }
+  elseif ($ch.class) { $t += "(class=$($ch.class))" }
+  elseif ($ch.cmd) { $t += "(cmd=$($ch.cmd))" }
+  return $t
+}
+
+function Get-FailCode([string]$why) {
+  if ($why -match '^动作失败：(.+)$') { return $Matches[1] }
+  if ($why -match '^动作异常：hand 服务不可用') { return 'HAND_UNAVAILABLE' }
+  if ($why -match '^动作异常：') { return 'ACTION_ERROR' }
+  if ($why -match '^判据未过') { return 'VERIFY_FAIL' }
+  if ($why -match '超出总预算') { return 'BUDGET_EXCEEDED' }
+  return 'UNKNOWN'
+}
+
+function Get-NextSuggestions($code) {
+  switch -Regex ($code) {
+    '^LOCATE_NOT_FOUND$' { @(
+      '先核窗口与树：hand dump 该窗口看 count/truncated（漏传 max 会假性空树，#54）',
+      'Chromium 懒树"查不到但点得到"：改 click(name=...)，或 OCR/像素锚定后 click(x,y,mode=post)（#78/#80）',
+      '若目标确实不存在：本步应改判据或删除（负向对照 #72）'); break }
+    '^LOCATE_' { @(
+      '定位层出错（非"未命中"）：先核窗口还在不在（hand windows / agent-desktop list-windows）——窗口重建后 id 会变（#66/#73）',
+      '窗口在再看树：dump 的 count/truncated（#54）',
+      '仍找不到则按 NOT_FOUND 处理：懒树 click(name)、OCR/像素锚定（#78/#80）、负向改判据（#72）'); break }
+    '^NO_PATTERN$' { @(
+      '自绘控件语义不落地（#67/#68）：改 click(name=...)（hand 自算坐标）或像素定位后 click(x,y,mode=post)；cursor 仅限用户明确同意'); break }
+    '^HAND_UNAVAILABLE$' { @(
+      '起常驻手 hand.ps1 -Serve 或改一次性客户端；ERROR_PIPE_BUSY 先看服务端日志（#64）'); break }
+    '^VERIFY_FAIL$' { @(
+      '判据过严会造假失败（#77）：放宽为关键片段；若确未生效，换下一通道（post→cursor→CDP），勿在同通道重试'); break }
+    '^EXIT_' { @(
+      'exec 失败看 out 输出；单次 exec 含 pwsh 启动 1.2–4.7 s 税（#74），常调工具应改调已编译 exe'); break }
+    '^ACTION_ERROR$' { @(
+      '看 evidence.lastAction.why 的异常消息；STALE_REF 类：动作前必须重新观测（ref 一次性，#66）'); break }
+    '^BUDGET_EXCEEDED$' { @(
+      '提高 budgetMs 或拆小任务'); break }
+    default { @('人工确认目标状态') }
+  }
+}
+
+function Get-FailureContract($Step, $Channels, $Attempts, [string]$Why) {
+  $code = Get-FailCode $Why
+  $last = if ($Attempts.Count -gt 0) { $Attempts | Select-Object -Last 1 } else { $null }
+  $ch = if ($Channels.Count -gt 0) { $Channels | Select-Object -Last 1 } else { $Step }
+  [pscustomobject]@{
+    code            = $code
+    evidence        = [pscustomobject]@{
+      op         = $Step.op
+      window     = $Step.window
+      target     = (Get-ChannelDesc $ch)
+      attempts   = $Attempts.Count
+      lastAction = $last
+    }
+    triedChannels   = @($Channels | ForEach-Object { Get-ChannelDesc $_ })
+    nextSuggestions = @(Get-NextSuggestions $code)
+  }
+}
+
 # ---------------------------------------------------------------- 主循环
 if (-not (Test-Path -LiteralPath $Task)) { throw "找不到任务文件：$Task" }
 $job = Get-Content -LiteralPath $Task -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -218,6 +284,7 @@ $budget = if ($job.budgetMs) { [int]$job.budgetMs } else { 300000 }
 $serverOk = Ensure-Server
 $t0 = [Diagnostics.Stopwatch]::StartNew()
 $rows = @()
+$failures = @()
 $done = 0
 $passed = 0
 
@@ -225,6 +292,7 @@ try {
   foreach ($step in $job.steps) {
     if ($t0.ElapsedMilliseconds -gt $budget) {
       $rows += [pscustomobject]@{ id = $step.id; op = $step.op; ok = $false; attempts = 0; ms = 0; why = '超出总预算，跳过' }
+      $failures += [pscustomobject]@{ id = $step.id; failure = (Get-FailureContract -Step $step -Channels @() -Attempts @() -Why '超出总预算，跳过') }
       continue
     }
     $done++
@@ -261,9 +329,10 @@ try {
           if (-not $serverOk -and $ch.op -notin @('exec', 'wait')) { throw 'hand 服务不可用' }
           $r = Invoke-Action $ch
           $actOk = [bool]$r.ok
-          if (-not $actOk) { $why = "动作失败：$($r.code)" }
+          if (-not $actOk) { $why = "动作失败：$($r.code)"; $rawError = $r.error } else { $rawError = $null }
         } catch {
           $why = "动作异常：$($_.Exception.Message)"
+          $rawError = $null
         }
 
         if ($actOk) {
@@ -290,7 +359,7 @@ try {
           else { $why = if ($v) { "判据未过：$($v.why)" } else { '判据未过（无判据）' } }
         }
         $swA.Stop()
-        $attempts += [pscustomobject]@{ via = $ci; op = $ch.op; attempt = $a; actOk = $actOk; ok = $stepOk; ms = [int]$swA.ElapsedMilliseconds; why = $why }
+        $attempts += [pscustomobject]@{ via = $ci; op = $ch.op; attempt = $a; actOk = $actOk; ok = $stepOk; ms = [int]$swA.ElapsedMilliseconds; why = $why; rawError = $rawError }
         if ($stepOk) { break }
         Start-Sleep -Milliseconds (200 * $a)
       }
@@ -303,6 +372,9 @@ try {
       via = $winVia; channels = $channels.Count
       ms = [int]$swStep.ElapsedMilliseconds; why = ($attempts | Select-Object -Last 1).why
       detail = $attempts
+    }
+    if (-not $stepOk) {
+      $failures += [pscustomobject]@{ id = $step.id; failure = (Get-FailureContract -Step $step -Channels $channels -Attempts $attempts -Why (($attempts | Select-Object -Last 1).why)) }
     }
   }
 } finally {
@@ -320,6 +392,7 @@ $report = [pscustomobject]@{
   budgetMs    = $budget
   msPerStep   = $(if ($done -gt 0) { [int]($t0.ElapsedMilliseconds / $done) } else { 0 })
   rows        = $rows
+  failures    = $failures
 }
 
 if ($Out) { $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $Out -Encoding UTF8 }
@@ -333,5 +406,13 @@ if ($Json) {
   $rows | ForEach-Object {
     $mark = if ($_.ok) { 'OK  ' } else { 'FAIL' }
     "  {0} {1,-8} {2,-8} 试 {3} 次  {4,6} ms  {5} {6}" -f $mark, $_.id, $_.op, $_.attempts, $_.ms, $(if ($_.via) { "[通道$($_.via)/$($_.channels)]" } else { '' }), $_.why
+  }
+  if ($failures.Count -gt 0) {
+    ""
+    "失败契约 : $($failures.Count) 条待升级（report.failures[]，code/evidence/triedChannels/nextSuggestions）"
+    $failures | ForEach-Object {
+      "  [{0}] code={1}" -f $_.id, $_.failure.code
+      $_.failure.nextSuggestions | ForEach-Object { "    - $_" }
+    }
   }
 }
