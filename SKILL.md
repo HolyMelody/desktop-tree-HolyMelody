@@ -150,8 +150,9 @@ pwsh -NoProfile -File "$s\cdp.ps1" -Port 9222 -Match '保存配置' -Click
   `DOM.getBoxModel`，是页面坐标。
 - `-Click` 走 `Input.dispatchMouseEvent`：**不动系统鼠标指针**。本机实测点中测试页按钮、
   页面标题按预期改变。
-- 但它不是绝对无感：3 次点击中有 1 次观察到目标浏览器窗口被提到前台。需要完全静默时，
-  点完把原前台窗口还原，或对 Electron 改走 UIA `click`。
+- 它仍不是绝对无感：3 次点击里有 1 次观察到目标浏览器窗口被提到前台。所以 `-Click` 会先记下
+  原前台窗口，点完再还回去，并在输出里说明还原是否成功（系统前台锁可能拒绝）。
+- 多标签时会逐页扫，优先用真正命中 `-Match` 的那一页，不切用户当前标签（`--pages` 控制最多扫几页）。
 - 连不上时的报错是 `CDP_UNREACHABLE`，含义就一句：这个进程不是带调试端口启动的。
 
 ## 认图标：shot.ps1 + Read
@@ -163,6 +164,9 @@ pwsh -NoProfile -File "$s\shot.ps1" -Window 'w-124715320'
 
 自己看图比任何 OCR 都强的地方：判断开关是开还是关、哪个是齿轮、弹窗有没有遮住按钮。
 看完把图上坐标按输出里的换算公式折成屏幕坐标。
+
+默认也走 `capture.ps1`（PrintWindow 物理像素），表头第一行会写 `抓图: printwindow` 或
+`抓图: agent-desktop`；要强制走旧路用 `-Capture ad`。受保护窗口抓不到时自动降级，不会空手回来。
 
 ## 动作
 

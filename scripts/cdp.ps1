@@ -23,6 +23,21 @@ if (-not (Test-Path -LiteralPath $node)) { Write-Output "ERR 缺少 $node"; exit
 $nodeExe = (Get-Command node -ErrorAction SilentlyContinue).Source
 if (-not $nodeExe) { Write-Output 'ERR 找不到 node（需要 v22+，CDP 走内置 WebSocket）'; exit 2 }
 
+# 点击前后守住前台窗口：CDP 不动鼠标指针，但 Chromium 可能把窗口提到前台，点完还回去
+$fg = $null
+if ($Click) {
+    Add-Type @'
+using System;using System.Runtime.InteropServices;using System.Text;
+public class DtFg {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  public static string Title(IntPtr h){ var s=new StringBuilder(256); GetWindowText(h,s,256); return s.ToString(); }
+}
+'@
+    $fg = [DtFg]::GetForegroundWindow()
+}
+
 $a = @($node, '--port', "$Port", '--max', "$Max")
 if ($Match) { $a += @('--match', $Match) }
 if ($Click) { $a += '--click' }
@@ -32,6 +47,17 @@ $line = ($raw -split "`r?`n" | Where-Object { $_.Trim().StartsWith('{') } | Sele
 if (-not $line) { Write-Output ("ERR CDP 无输出：" + $raw); exit 1 }
 $p = $null
 try { $p = $line | ConvertFrom-Json } catch { Write-Output ("ERR CDP 输出无法解析：" + $line); exit 1 }
+
+# 点完把原前台窗口还回去
+$restored = $false
+if ($Click -and $fg) {
+    $now = [DtFg]::GetForegroundWindow()
+    if ($now -ne $fg) {
+        [void][DtFg]::SetForegroundWindow($fg)
+        Start-Sleep -Milliseconds 120
+        $restored = ([DtFg]::GetForegroundWindow() -eq $fg)
+    }
+}
 
 if (-not $p.ok) {
     Write-Output ("ERR " + $p.error.code + ' ' + $p.error.message)
@@ -48,4 +74,8 @@ foreach ($it in @($p.items)) {
     Write-Output ("  {0}  {1,-18} {2} {3}" -f $pos, $it.role, $nm, $(if ($it.value) { '= "' + $it.value + '"' } else { '' }))
 }
 if ($p.clicked) { Write-Output ("已点击：" + $p.clicked.role + ' "' + $p.clicked.name + '" @ ' + $p.clicked.x + ',' + $p.clicked.y) }
+if ($Click -and $fg) {
+    if ($restored) { Write-Output '前台窗口已还原' }
+    elseif ([DtFg]::GetForegroundWindow() -ne $fg) { Write-Output '! 前台窗口被抢且未能还原（系统前台锁），需要时手动切回' }
+}
 if ($p.matched -eq 0 -and $Match) { Write-Output "! CDP 树里也没有「$Match」：该文字可能在 canvas 里，或页面还没加载完。" }
