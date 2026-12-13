@@ -560,3 +560,13 @@ frame→client 的 offset 用 `GetWindowRect`/`ClientToScreen` 现场算（豆�
 - `docs/常驻手实测.md` — `hand.ps1` 的方法、负载表、边界与复现
 - `docs/跨方案同题实测.md` — 与本仓库同题对照的五个引擎、读数与"能抄/不能抄"
 - 横向复跑：`..\rivals-bench\SKILL.md`
+
+## 任务级基线复跑
+
+需要复核任务驱动器时，用 pwsh 7 在新目录串行运行文件、原生 UI 和负向靶场：
+
+    pwsh -NoProfile -File "$env:USERPROFILE\Doubao\skills\desktop-tree-HolyMelody\bench\product_baseline.ps1"
+
+脚本会创建唯一临时目录并写入每项任务报告和 baseline-summary.json。指定 -Base 时目录必须尚不存在。成功标准是 files 与 ui 报告各自全步通过，negative 报告为 0/1、p_hat=0、LOCATE_NOT_FOUND、尝试 3 次。命令返回码不作为任务成功证据，脚本会读回 JSON 状态。测量串行执行，CPU 取每项开始前的三个样本；doctor 结果只采信 pwsh 7。
+
+当前边界与成熟度验收路线见 docs\产品验收路线.md。

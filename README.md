@@ -134,3 +134,11 @@ notes\                每台机器的本地状态（端口号、python 路径）
 ## 出处
 
 `references\electron.md` 与 `references\sources.md` 里逐条标了文档出处与可复现命令。凡称"实测"的读数都能用同目录脚本重跑。
+
+## 产品验收
+
+复跑隔离的文件、原生 UI 与负向基线：
+
+    pwsh -NoProfile -File "$env:USERPROFILE\Doubao\skills\desktop-tree-HolyMelody\bench\product_baseline.ps1"
+
+验收条件、测量边界和未覆盖项见 docs\产品验收路线.md。
