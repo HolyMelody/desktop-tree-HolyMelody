@@ -71,13 +71,26 @@ $disabledReport = Get-Content -LiteralPath $disabledReportPath -Raw -Encoding UT
 $unchanged = Get-Content -LiteralPath $profilePath -Raw -Encoding UTF8 | ConvertFrom-Json
 if (@($disabledReport.profileWritebacks).Count -ne 0 -or $unchanged.stats.failures -ne 5 -or @(Get-ChildItem -LiteralPath $profileDir -Filter ($appKey + '.json.bak_*') -File).Count -ne 1) { throw 'Failure writeback was not opt-in' }
 
-# Restore the original in-memory fixture after all checks. It was isolated from notes/ and the user profile.
+# Destroy the target window before failure writeback. The missing live process must skip recording.
 $null = $form.Dispose()
+if ([DriveProfileSmoke.Native]::IsWindow($hwnd)) { throw 'Target HWND survived form disposal' }
+$destroyedTaskPath = Join-Path $Base 'destroyed-window-task.json'
+$destroyedTask = [ordered]@{name='destroyed window writeback skip';budgetMs=30000;steps=@([ordered]@{id='destroyed';op='invoke';window=$windowId;name='NO_SUCH_CONTROL';retry=1;verify=[ordered]@{exists=[ordered]@{window=$windowId;name='NO_SUCH_CONTROL'}}})}
+$destroyedTask | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $destroyedTaskPath -Encoding UTF8
+$destroyedReportPath = Join-Path $Base 'destroyed-window-report.json'
+$destroyedOutput = & $pwsh -NoProfile -File $drivePath -Task $destroyedTaskPath -RecordProfileFailures -Json -Out $destroyedReportPath 2>&1
+$destroyedExit = $LASTEXITCODE
+if ($destroyedExit -ne 0) { throw "Drive destroyed-window negative report failed, exit=$destroyedExit output=$($destroyedOutput -join ' ')" }
+$destroyedReport = Get-Content -LiteralPath $destroyedReportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$destroyedProfile = Get-Content -LiteralPath $profilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($destroyedReport.steps -ne 1 -or $destroyedReport.passed -ne 0 -or $destroyedReport.failures.Count -ne 1 -or @($destroyedReport.profileWritebacks).Count -ne 1 -or $destroyedReport.profileWritebacks[0].status -ne 'SKIPPED_NO_LIVE_WINDOW_PROCESS' -or $destroyedProfile.stats.failures -ne 5) { throw 'Destroyed window writeback was not safely skipped' }
+
+# The fixture remains isolated from notes/ and the user profile.
 $cpuAfter = (Get-Counter -Counter $cpuCounter -SampleInterval 1 -MaxSamples 1).CounterSamples.CookedValue
 $clock2 = [Diagnostics.Stopwatch]::StartNew()
-$reportSummary = [ordered]@{schemaVersion=1;assertions=13;assertionsPassed=13;app=$appKey;window=$windowId;windowVisible=$false;failedTaskSteps=$report.steps;passedTaskSteps=$report.passed;failureCode=$report.failures[0].failure.code;attempts=$report.failures[0].failure.evidence.attempts;profileFailuresAfter=$saved.stats.failures;profileUsesAfter=$saved.stats.uses;quirkCodeAfter=$saved.quirks[0].code;backupFailures=$backupState.stats.failures;auditLines=$audit.Count;noProfileStatus=$noProfileReport.profileWritebacks[0].status;noProfileCreated=$noProfileCreated;disabledWritebacks=@($disabledReport.profileWritebacks).Count;disabledProfileFailures=$unchanged.stats.failures;driveWallMs=$clock.ElapsedMilliseconds;cpuBeforePct=[math]::Round($cpuBefore,1);cpuAfterPct=[math]::Round($cpuAfter,1);reportPath=$reportPath;profilePath=$profilePath;auditPath=$auditPath;taskContentPersisted=$false}
+$reportSummary = [ordered]@{schemaVersion=1;assertions=16;assertionsPassed=16;app=$appKey;window=$windowId;windowVisible=$false;failedTaskSteps=$report.steps;passedTaskSteps=$report.passed;failureCode=$report.failures[0].failure.code;attempts=$report.failures[0].failure.evidence.attempts;profileFailuresAfter=$saved.stats.failures;profileUsesAfter=$saved.stats.uses;quirkCodeAfter=$saved.quirks[0].code;backupFailures=$backupState.stats.failures;auditLines=$audit.Count;noProfileStatus=$noProfileReport.profileWritebacks[0].status;noProfileCreated=$noProfileCreated;disabledWritebacks=@($disabledReport.profileWritebacks).Count;disabledProfileFailures=$unchanged.stats.failures;destroyedWindowStatus=$destroyedReport.profileWritebacks[0].status;destroyedProfileFailures=$destroyedProfile.stats.failures;destroyedHwndSurvived=[DriveProfileSmoke.Native]::IsWindow($hwnd);driveWallMs=$clock.ElapsedMilliseconds;cpuBeforePct=[math]::Round($cpuBefore,1);cpuAfterPct=[math]::Round($cpuAfter,1);reportPath=$reportPath;profilePath=$profilePath;auditPath=$auditPath;taskContentPersisted=$false}
 $summaryPath = Join-Path $Base 'drive-profile-failure-smoke.json'
 $reportSummary | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
 $readback = Get-Content -LiteralPath $summaryPath -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($readback.assertions -ne 13 -or $readback.assertionsPassed -ne 13 -or $readback.failureCode -ne 'LOCATE_NOT_FOUND' -or $readback.profileFailuresAfter -ne 6 -or $readback.noProfileStatus -ne 'SKIPPED_NO_PROFILE' -or $readback.noProfileCreated -or $readback.disabledWritebacks -ne 0 -or $readback.disabledProfileFailures -ne 5 -or $readback.taskContentPersisted) { throw 'Drive profile failure summary readback mismatch' }
-Write-Output "DRIVE_PROFILE_FAILURE_PASS report=$summaryPath assertions=13/13 negative=0/1 code=LOCATE_NOT_FOUND profile=6 backup=5 noProfile=skipped disabled=unchanged"
+if ($readback.assertions -ne 16 -or $readback.assertionsPassed -ne 16 -or $readback.failureCode -ne 'LOCATE_NOT_FOUND' -or $readback.profileFailuresAfter -ne 6 -or $readback.noProfileStatus -ne 'SKIPPED_NO_PROFILE' -or $readback.noProfileCreated -or $readback.disabledWritebacks -ne 0 -or $readback.disabledProfileFailures -ne 5 -or $readback.destroyedWindowStatus -ne 'SKIPPED_NO_LIVE_WINDOW_PROCESS' -or $readback.destroyedProfileFailures -ne 5 -or $readback.destroyedHwndSurvived -or $readback.taskContentPersisted) { throw 'Drive profile failure summary readback mismatch' }
+Write-Output "DRIVE_PROFILE_FAILURE_PASS report=$summaryPath assertions=16/16 negative=0/1 code=LOCATE_NOT_FOUND profile=6 backup=5 noProfile=skipped disabled=unchanged destroyedWindow=skipped"
