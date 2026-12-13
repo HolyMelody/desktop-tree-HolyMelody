@@ -351,24 +351,34 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 ## 提权：装一次，之后不再弹 UAC
 
 **规则：任何一步需要管理员权限，先跑 `elevate.ps1 -Op status`。`task_exists` 为 false 就停下，
-告诉用户"双击桌面『设置管理员任务.cmd』，只需一次"，然后等。不要自己找办法绕过 UAC，也不要用
+告诉用户"双击桌面『设置管理员任务』快捷方式，只需一次"，然后等。不要自己找办法绕过 UAC，也不要用
 `Start-Process -Verb RunAs` 反复触发弹窗——那不是解决问题，是把问题推给用户。**
 
 | 动作 | 命令 |
 |---|---|
 | 查状态（每次涉权前必跑） | `pwsh -NoProfile -File elevate.ps1 -Op status` |
 | 看可跑哪些脚本 | `-Op list` |
-| 跑一个已批准的提权动作 | `-Op run -Job 01-self-test.ps1` |
-| 装 / 重装（用户点一次） | 桌面 `设置管理员任务.cmd` |
+| 跑一个已批准的提权动作 | `-Op run -Job 01-self-test.ps1 -Wait 25` |
+| 装 / 重装（用户点一次） | 桌面快捷方式 → 仓库 `desktop\设置管理员任务.cmd` |
+| 新增提权动作 | 脚本放 `scripts\jobs\` → 双击上面那个入口 |
+
+验收标准：`status` 里 `last.exit` 必须是 0，光看 `last.isAdmin` 为 true 不算通过——
+提权侧的 `isAdmin` 由运行器自报，与批准脚本本身是否跑通无关（2026-12-13 真踩过，见 `docs\常驻与提权.md` 坑 4）。
 
 实现方式：计划任务 `HolyMelody-AgentElevated`（最高权限、按需触发）+ 队列文件。
 用户级进程把任务名写进 `%LOCALAPPDATA%\HolyMelody\elevate\job.json`，`schtasks /run` 触发，
 提权进程读结果回写 `result.json`。**全程无 UAC 弹窗**，因为任务主体已经是管理员上下文。
 
 安全边界（别改）：队列目录用户可写，所以提权进程**只执行 `C:\Program Files\HolyMelody\jobs\`
-里的脚本**，队列里携带的代码一律不跑。要新增一个提权动作，就把脚本放进 jobs 目录——那一步需要
-管理员，也就是再点一次安装入口。这条约束换来的是"能触发的动作集合恒等于批准过的集合"，
+里的脚本**，队列里携带的代码一律不跑。要新增一个提权动作，就把脚本放进本技能 `scripts\jobs\`
+（跟着 git 走），再双击一次入口。这条约束换来的是"能触发的动作集合恒等于批准过的集合"，
 而不是给本机留一个任意命令的管理员后门。
+
+**这条边界的真正实现是 ACL，不是路径名。** `C:\Program Files` 默认给 `Authenticated Users`
+留了 inherit-only 的 `Modify`，已存在的子目录全部继承——第一版装完实测普通用户能直接往 `jobs\`
+写脚本，整个批准模型等于没有。现在 `scripts\jobs\99-tighten-acl.ps1` 由安装器在最后自动跑一次，
+断继承、只留 SYSTEM + Administrators；实测收紧后普通进程写入返回 `UnauthorizedAccessException`。
+装机后可以这样自证：往 `jobs\` 写一个测试文件，应当被拒。
 
 已知边界：家庭版没有 gpedit，但计划任务可用；任务只在用户登录时运行（`Interactive`），
 不是系统服务，所以无人值守的锁屏场景要另测。

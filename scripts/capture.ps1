@@ -1,4 +1,4 @@
-# capture.ps1 — 高分辨率后台抓窗口（PrintWindow + DPI 感知），不抢焦点、不置顶。
+﻿# capture.ps1 — 高分辨率后台抓窗口（PrintWindow + DPI 感知），不抢焦点、不置顶。
 # 相比 agent-desktop screenshot 的优势：本进程先声明 Per-Monitor-V2 DPI 感知，
 # 拿到的是物理像素原图（1.5 倍屏不会缩成 2/3），字更清楚、OCR 命中更高。
 #

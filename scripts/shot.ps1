@@ -1,4 +1,4 @@
-# shot.ps1 — 把窗口截成一张 PNG 并返回路径。给"自己看"用：
+﻿# shot.ps1 — 把窗口截成一张 PNG 并返回路径。给"自己看"用：
 # 截图后直接用 Read 看这张图（模型自己的眼睛），比 OCR 更适合判断图标、布局、状态。
 # 默认走 capture.ps1（PrintWindow 物理像素），失败才退回 agent-desktop screenshot。
 #

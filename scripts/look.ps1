@@ -1,4 +1,4 @@
-# look.ps1 — 统一观察入口，四级阶梯：UIA 语义树 → CDP 语义树 → OCR 视觉层 → 放弃并报告。
+﻿# look.ps1 — 统一观察入口，四级阶梯：UIA 语义树 → CDP 语义树 → OCR 视觉层 → 放弃并报告。
 # 这是 desktop-tree 的主命令：先结构，后视觉，两条腿走路。
 #
 #   pwsh -NoProfile -File look.ps1 -App Doubao.exe

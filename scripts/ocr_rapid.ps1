@@ -1,4 +1,4 @@
-# ocr_rapid.ps1 — RapidOCR 识别入口（自动拉起常驻进程，模型只加载一次）。
+﻿# ocr_rapid.ps1 — RapidOCR 识别入口（自动拉起常驻进程，模型只加载一次）。
 # 输出格式与 ocr.ps1 一致：[{"t":"文字","x":,"y":,"w":,"h":}]，两者可直接互换。
 #
 #   pwsh -NoProfile -File ocr_rapid.ps1 -Path shot.png

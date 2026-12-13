@@ -1,4 +1,4 @@
-# cdp.ps1 — Chromium/Electron 的 CDP 通道（语义树 + 无焦点点击）。
+﻿# cdp.ps1 — Chromium/Electron 的 CDP 通道（语义树 + 无焦点点击）。
 # 前提：目标应用带 --remote-debugging-port=PORT 启动。常用起法：
 #   agent-desktop launch --cdp 9222 --app chrome.exe
 #   & "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --remote-debugging-port=9222 --user-data-dir=<独立目录>

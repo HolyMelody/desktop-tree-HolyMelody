@@ -1,4 +1,4 @@
-<#
+﻿<#
   fastsh.ps1 —— fastsh 的薄包装：找可执行文件、跑命令、剥掉末尾计时行。
 
   fastsh 本体是一个把 rg / fd / awk / jq / sed / diff 等三十余个工具编进同一个进程的常驻执行器，

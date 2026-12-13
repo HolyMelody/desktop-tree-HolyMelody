@@ -1,4 +1,4 @@
-# guard.ps1 — 动手前的风险闸门。把"要做什么"传进来，它给 ALLOW / WARN / BLOCK 和该走的流程。
+﻿# guard.ps1 — 动手前的风险闸门。把"要做什么"传进来，它给 ALLOW / WARN / BLOCK 和该走的流程。
 # 目的：删除、支付、发送、覆盖这类动作，先留下快照再动手，且必须由用户点头。
 #
 #   pwsh -NoProfile -File guard.ps1 -Text "删除 D:\Wu\old 目录"

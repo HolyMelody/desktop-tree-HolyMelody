@@ -1,4 +1,4 @@
-<#
+﻿<#
   bench-hand.ps1 — 在单进程内经命名管道循环调用 hand 服务，测"常驻手"的单步代价。
 
   与 bench-flow.ps1 的区别：bench-flow 每步都要起一个 node（agent-desktop）进程，
