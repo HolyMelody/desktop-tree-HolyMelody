@@ -13,10 +13,14 @@ function Get-CpuSamples([int]$Count = 3) {
   catch { return @() }
 }
 $records = [Collections.Generic.List[object]]::new()
-foreach ($mode in @('files', 'ui')) {
+foreach ($mode in @('files', 'ui', 'recover')) {
   $cpuBefore = @(Get-CpuSamples)
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  & pwsh -NoProfile -File (Join-Path $root 'bench/drill_drive.ps1') -Mode $mode -Base $Base
+  if ($mode -eq 'recover') {
+    & pwsh -NoProfile -File (Join-Path $root 'bench/drill_recover.ps1') -Base $Base
+  } else {
+    & pwsh -NoProfile -File (Join-Path $root 'bench/drill_drive.ps1') -Mode $mode -Base $Base
+  }
   $exitCode = $LASTEXITCODE
   $sw.Stop()
   $reportPath = Join-Path $Base ("report-$mode.json")
@@ -40,6 +44,6 @@ $summary = [ordered]@{ schemaVersion=1; timestamp=(Get-Date).ToString('o'); powe
 $summaryPath = Join-Path $Base 'baseline-summary.json'
 $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
 $readback = Get-Content -LiteralPath $summaryPath -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($readback.runs.Count -ne 3 -or -not $readback.allCriteriaPassed) { throw '汇总文件复读判据不符' }
+if ($readback.runs.Count -ne 4 -or -not $readback.allCriteriaPassed) { throw '汇总文件复读判据不符' }
 Write-Output "BASELINE_PASS summary=$summaryPath base=$Base"
 foreach ($run in $readback.runs) { Write-Output ("{0}: {1} {2}/{3} p_hat={4} taskMs={5} wallMs={6} CPU={7}" -f $run.mode,$run.outcome,$run.passed,$run.steps,$run.p_hat,$run.taskMs,$run.wallMs,($run.cpuBeforePercent -join ',')) }
