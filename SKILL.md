@@ -390,6 +390,7 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 | 通道 | 用在 | 入口 |
 |---|---|---|
 | `hand` | 窗口内有控件、要快（10–30 ms/步） | `hand.ps1 -Serve` + 管道 |
+| `hand` 合批 | 调用方没法常驻时：一次进程跑 K 步（K=20 实测 152–216 ms/步） | `hand-batch.ps1 -Window w-xxx -Repeat 20 -Op locate -Name '关闭' -Quiet` |
 | `fastsh` | 批量文件 / 文本 / 多命令 / 构建，**没有 UIA、不能提权** | `scripts\fastsh.ps1 -Command "..."`，边界见 `references\fastsh.md` |
 | `cli` | 有现成 CLI 的活（git、7z、Office COM） | `route.ps1 -Action <name>` |
 | `uia` | hand 不可用时的整树读 | `look.ps1` / `dump.ps1` |
