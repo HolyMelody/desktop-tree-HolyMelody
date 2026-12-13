@@ -137,7 +137,7 @@ notes\                每台机器的本地状态（端口号、python 路径）
 
 ## 产品验收
 
-复跑隔离的文件、原生 UI 与负向基线：
+复跑隔离的文件、原生 UI、窗口恢复、MCP、策略路由、档案治理和负向基线：
 
     pwsh -NoProfile -File "$env:USERPROFILE\Doubao\skills\desktop-tree-HolyMelody\bench\product_baseline.ps1"
 
