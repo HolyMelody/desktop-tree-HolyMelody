@@ -181,6 +181,17 @@ function Invoke-Action($step) {
       if (-not $l.ok) { return [pscustomobject]@{ ok = $false; code = 'LOCATE_' + $l.code } }
       return (Send-Hand @{ op = 'get'; ref = [int]$l.ref })
     }
+    'click' {
+      # 坐标点击。mode: post（合成消息，不动物理指针）| cursor（真指针）
+      $q = @{ op = 'click'; window = $step.window }
+      if ($null -ne $step.x) { $q.x = [int]$step.x }
+      if ($null -ne $step.y) { $q.y = [int]$step.y }
+      if ($step.name) { $q.name = [string]$step.name }
+      if ($step.class) { $q.class = [string]$step.class }
+      if ($step.mode) { $q.mode = [string]$step.mode }
+      if ($null -ne $step.holdMs) { $q.holdMs = [int]$step.holdMs }
+      return (Send-Hand $q)
+    }
     'dump' {
       return (Send-Hand @{ op = 'dump'; window = $step.window; max = [int]($step.max ?? 200) })
     }
@@ -218,43 +229,65 @@ try {
     }
     $done++
     $retry = if ($null -ne $step.retry) { [int]$step.retry } else { 1 }
+    # 一条步骤可以写多个通道（via），按顺序试，谁先过判据就用谁：
+    #   语义 → 合成点击 → 真指针点击
+    # 这才是"失败换方法"；只在同一条通道上重试，等于拿同一个办法撞墙。
+    $channels = @()
+    if ($step.PSObject.Properties.Name -contains 'via' -and $step.via) {
+      foreach ($v in $step.via) {
+        $merged = [ordered]@{}
+        foreach ($p in $step.PSObject.Properties) { $merged[$p.Name] = $p.Value }
+        foreach ($p in $v.PSObject.Properties) { $merged[$p.Name] = $p.Value }
+        $channels += [pscustomobject]$merged
+      }
+    } else {
+      $channels = @($step)
+    }
     $attempts = @()
     $stepOk = $false
+    $winVia = $null
     $swStep = [Diagnostics.Stopwatch]::StartNew()
 
-    for ($a = 1; $a -le ($retry + 1); $a++) {
-      $swA = [Diagnostics.Stopwatch]::StartNew()
-      $why = ''
-      $actOk = $false
-      try {
-        if (-not $serverOk -and $step.op -notin @('exec', 'wait')) { throw 'hand 服务不可用' }
-        $r = Invoke-Action $step
-        $actOk = [bool]$r.ok
-        if (-not $actOk) { $why = "动作失败：$($r.code)" }
-      } catch {
-        $why = "动作异常：$($_.Exception.Message)"
-      }
-
-      if ($actOk) {
-        if ($step.settleMs) { Start-Sleep -Milliseconds ([int]$step.settleMs) } else { Start-Sleep -Milliseconds 250 }
-        try {
-          $v = Test-Verify $step.verify $step
-          if ($v.ok) { $stepOk = $true; $why = "判据通过：$($v.why)" }
-          else { $why = "判据未过：$($v.why)" }
-        } catch {
-          $why = "判据异常：$($_.Exception.Message)"
-        }
-      }
-      $swA.Stop()
-      $attempts += [pscustomobject]@{ attempt = $a; actOk = $actOk; ok = $stepOk; ms = [int]$swA.ElapsedMilliseconds; why = $why }
+    $ci = 0
+    foreach ($ch in $channels) {
+      $ci++
       if ($stepOk) { break }
-      Start-Sleep -Milliseconds (200 * $a)
+      for ($a = 1; $a -le ($retry + 1); $a++) {
+        if ($stepOk) { break }
+        $swA = [Diagnostics.Stopwatch]::StartNew()
+        $why = ''
+        $actOk = $false
+        try {
+          if (-not $serverOk -and $ch.op -notin @('exec', 'wait')) { throw 'hand 服务不可用' }
+          $r = Invoke-Action $ch
+          $actOk = [bool]$r.ok
+          if (-not $actOk) { $why = "动作失败：$($r.code)" }
+        } catch {
+          $why = "动作异常：$($_.Exception.Message)"
+        }
+
+        if ($actOk) {
+          if ($ch.settleMs) { Start-Sleep -Milliseconds ([int]$ch.settleMs) } else { Start-Sleep -Milliseconds 250 }
+          try {
+            $v = Test-Verify $ch.verify $ch
+            if ($v.ok) { $stepOk = $true; $winVia = $ci; $why = "判据通过：$($v.why)" }
+            else { $why = "判据未过：$($v.why)" }
+          } catch {
+            $why = "判据异常：$($_.Exception.Message)"
+          }
+        }
+        $swA.Stop()
+        $attempts += [pscustomobject]@{ via = $ci; op = $ch.op; attempt = $a; actOk = $actOk; ok = $stepOk; ms = [int]$swA.ElapsedMilliseconds; why = $why }
+        if ($stepOk) { break }
+        Start-Sleep -Milliseconds (200 * $a)
+      }
     }
 
     $swStep.Stop()
     if ($stepOk) { $passed++ }
     $rows += [pscustomobject]@{
       id = $step.id; op = $step.op; ok = $stepOk; attempts = $attempts.Count
+      via = $winVia; channels = $channels.Count
       ms = [int]$swStep.ElapsedMilliseconds; why = ($attempts | Select-Object -Last 1).why
       detail = $attempts
     }
@@ -286,6 +319,6 @@ if ($Json) {
   ""
   $rows | ForEach-Object {
     $mark = if ($_.ok) { 'OK  ' } else { 'FAIL' }
-    "  {0} {1,-8} {2,-8} 试 {3} 次  {4,6} ms  {5}" -f $mark, $_.id, $_.op, $_.attempts, $_.ms, $_.why
+    "  {0} {1,-8} {2,-8} 试 {3} 次  {4,6} ms  {5} {6}" -f $mark, $_.id, $_.op, $_.attempts, $_.ms, $(if ($_.via) { "[通道$($_.via)/$($_.channels)]" } else { '' }), $_.why
   }
 }

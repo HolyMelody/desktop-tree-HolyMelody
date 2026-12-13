@@ -8,6 +8,7 @@
     4. 自检：触发一次，读回结果（要求 isAdmin=true 且 exit=0）
     5. 收紧 ACL：Program Files 默认给 Authenticated Users 的 Modify 会让普通进程
        也能往 jobs 里丢脚本，等于绕过批准；这里改成只留 SYSTEM + Administrators
+    6. 收尾自检：跑 doctor.ps1 -Group elevate，复核任务、运行器、结果与 ACL
 
   之后：任何提权动作都用 elevate.ps1 -Op run -Job <jobs 里的脚本名>，不再弹 UAC。
 
@@ -42,13 +43,13 @@ if (-not (Test-Admin)) {
   return
 }
 
-Write-Host '=== 1/5 安装运行器 ===' -ForegroundColor Cyan
+Write-Host '=== 1/6 安装运行器 ===' -ForegroundColor Cyan
 New-Item -ItemType Directory -Path $Root -Force | Out-Null
 New-Item -ItemType Directory -Path $JobsDir -Force | Out-Null
 Copy-Item -LiteralPath $SrcRunner -Destination (Join-Path $Root 'elevated-run.ps1') -Force
 Write-Host "   $Root\elevated-run.ps1"
 
-Write-Host '=== 2/5 同步批准脚本 ===' -ForegroundColor Cyan
+Write-Host '=== 2/6 同步批准脚本 ===' -ForegroundColor Cyan
 if (-not (Test-Path -LiteralPath $SrcJobs)) { throw "缺少源目录：$SrcJobs" }
 $src = @(Get-ChildItem -LiteralPath $SrcJobs -File | Where-Object { $_.Extension -in '.ps1', '.example' })
 if ($src.Count -eq 0) { throw "源目录里没有可安装的脚本：$SrcJobs" }
@@ -57,7 +58,7 @@ foreach ($f in $src) {
   Write-Host ('   ' + $f.Name)
 }
 
-Write-Host '=== 3/5 注册计划任务 ===' -ForegroundColor Cyan
+Write-Host '=== 3/6 注册计划任务 ===' -ForegroundColor Cyan
 # 任务主体固定用系统自带的 powershell 5.1：路径稳定，不依赖任何沙箱/用户目录里的解释器。
 # jobs 里的 .ps1 必须存为 UTF-8 with BOM，否则 5.1 按 GBK 解码中文会直接语法报错。
 $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -69,7 +70,7 @@ Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal
   -Description '免 UAC 的提权通道：只执行 C:\Program Files\HolyMelody\jobs 下已批准的脚本。' | Out-Null
 Write-Host "   $TaskName 已注册（最高权限、按需触发）"
 
-Write-Host '=== 4/5 自检 ===' -ForegroundColor Cyan
+Write-Host '=== 4/6 通道自检 ===' -ForegroundColor Cyan
 New-Item -ItemType Directory -Path $QueueDir -Force | Out-Null
 $jobFile = Join-Path $QueueDir 'job.json'
 $resFile = Join-Path $QueueDir 'result.json'
@@ -97,12 +98,24 @@ if ($res.exit -ne 0) {
   return
 }
 
-Write-Host '=== 5/5 收紧 ACL ===' -ForegroundColor Cyan
+Write-Host '=== 5/6 收紧 ACL ===' -ForegroundColor Cyan
 $tight = Join-Path $SrcJobs '99-tighten-acl.ps1'
 if (Test-Path -LiteralPath $tight) {
   & $tight | ForEach-Object { Write-Host ('   ' + $_) }
 } else {
   Write-Host '   跳过：没有 99-tighten-acl.ps1' -ForegroundColor Yellow
+}
+
+Write-Host '=== 6/6 装机自检 ===' -ForegroundColor Cyan
+$doctor = Join-Path $PSScriptRoot 'doctor.ps1'
+if (Test-Path -LiteralPath $doctor) {
+  # 只查提权一组：任务、运行器、上次结果、批准目录 ACL。自检失败不回滚安装，只把问题亮出来。
+  & $ps -NoProfile -NonInteractive -File $doctor -Group elevate -Quiet
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host '   自检有 FAIL：pwsh -NoProfile -File scripts\doctor.ps1 看逐项读数' -ForegroundColor Red
+  }
+} else {
+  Write-Host '   跳过：没有 doctor.ps1' -ForegroundColor Yellow
 }
 
 Write-Host ''

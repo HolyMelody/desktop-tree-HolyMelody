@@ -59,6 +59,9 @@
 ```powershell
 $s = "$env:USERPROFILE\Doubao\skills\desktop-tree-HolyMelody\scripts"
 
+# 装完先跑这条：四组自检，默认只读，不通过会指出坏在哪一层
+pwsh -NoProfile -File "$s\doctor.ps1"
+
 # 看一眼这个窗口有什么
 pwsh -NoProfile -File "$s\look.ps1" -App 'notepad.exe'
 
@@ -90,6 +93,7 @@ pwsh -NoProfile -File "$s\guard.ps1" -Text '删除某个目录'
 ```
 SKILL.md              技能说明：分型表、参数速查、边界
 scripts\
+  doctor.ps1          装机自检：四组检查，只读；-Deep 加跑三条实路径
   look.ps1            四级阶梯入口
   route.ps1           通道路由：类名/Chromium/CDP/UIA 实测耗时 → 该走哪层；`-Action` 查 0 号通道
   hand.ps1            常驻手：命名管道 + UIA 读取 + 分级语义动作（value / wm_text）
@@ -110,6 +114,7 @@ references\
   electron.md         Chromium / Electron 三型分型与三种解法
   sources.md          UFO²、OmniParser、Windows-Use 等方案拆解
 docs\
+  安装自检.md           doctor.ps1 的判据表、四态语义与复跑口径
   方法谱系与代价测量.md   长文：六族方法谱系、代价模型、公开基准对照、可缝合零件
   长流程与观测稳定性.md   20 步 × 3 轮、三类状态突变的实验设计
   常驻手实测.md          hand 的单步代价、大树仍慢、提供程序侧定位、资源账

@@ -28,7 +28,7 @@
 #>
 [CmdletBinding()]
 param(
-  [ValidateSet('ping','windows','dump','find','locate','invoke','setvalue','get','shutdown')]
+  [ValidateSet('ping','windows','dump','find','locate','invoke','setvalue','get','rect','click','shutdown')]
   [string]$Op = 'ping',
   [string]$Window,
   [string]$Type,
@@ -40,7 +40,11 @@ param(
   [switch]$Patterns,
   [switch]$Serve,
   [string]$PipeName = 'desktop-tree-hand',
-  [int]$ConnectTimeoutMs = 2000
+  [int]$ConnectTimeoutMs = 2000,
+  [int]$X = -1,
+  [int]$Y = -1,
+  [ValidateSet('post','cursor')][string]$ClickMode = 'post',
+  [int]$HoldMs = 30
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,9 +58,35 @@ public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, st
 public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, System.Text.StringBuilder lParam);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)]
 public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+[DllImport("user32.dll")]
+public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+[DllImport("user32.dll")]
+public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")]
+public static extern bool GetCursorPos(out POINT p);
+[DllImport("user32.dll")]
+public static extern bool ClientToScreen(IntPtr hWnd, ref POINT p);
+[DllImport("user32.dll")]
+public static extern IntPtr ChildWindowFromPointEx(IntPtr hWnd, POINT p, uint flags);
+[DllImport("user32.dll")]
+public static extern int MapWindowPoints(IntPtr from, IntPtr to, ref POINT p, uint n);
+[DllImport("user32.dll")]
+public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, System.IntPtr extra);
+[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT2 r);
+[DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT2 r);
+[StructLayout(LayoutKind.Sequential)] public struct RECT2 { public int L; public int T; public int R; public int B; }
+[StructLayout(LayoutKind.Sequential)]
+public struct POINT { public int X; public int Y; }
 '@
 }
 $WM_SETTEXT = 0x000C
+# 坐标统一到物理像素。本进程不声明 DPI 感知时，Win32 会把传入坐标按 125%/150% 虚拟化，
+# 症状是"同一坐标有时命中、有时落在控件旁边"，且与 UIA 返回的矩形对不上（UIA 是物理像素）。
+try {
+  if (-not [Hand.Native]::SetProcessDpiAwarenessContext([IntPtr](-4))) { [void][Hand.Native]::SetProcessDPIAware() }
+} catch { try { [void][Hand.Native]::SetProcessDPIAware() } catch { } }
 $WM_GETTEXT = 0x000D
 $WM_GETTEXTLENGTH = 0x000E
 
@@ -78,6 +108,20 @@ function Test-Pattern($el, $pattern) {
 
 function Get-ElHwnd($el) {
   try { return [int64]$el.Current.NativeWindowHandle } catch { return 0 }
+}
+
+# 元素中心 → 窗口客户坐标（都在本进程内算，故与 UIA 的物理像素一致）。
+# 外部不要自己拿屏幕矩形减窗口原点再传进来：调用方若不做 DPI 感知，屏幕矩形与窗口矩形不在同一空间，
+# 实测会整体偏 1/1.5，点 B 落到 C 上。
+function Get-ClientCenter($el, [IntPtr]$hwnd) {
+  $r = $el.Current.BoundingRectangle
+  # 屏幕点 → 客户点必须走 MapWindowPoints：直接减 GetWindowRect 的左上角会带上标题栏与边框
+  # （实测 150% DPI 下差 (12,46) 像素，表现为"点 A 打开了 B"）。
+  $pt = New-Object 'Hand.Native+POINT'
+  $pt.X = [int]($r.X + $r.Width / 2)
+  $pt.Y = [int]($r.Y + $r.Height / 2)
+  [void][Hand.Native]::MapWindowPoints([IntPtr]::Zero, $hwnd, [ref]$pt, 1)
+  return [pscustomobject]@{ x = $pt.X; y = $pt.Y; w = [int]$r.Width; h = [int]$r.Height }
 }
 
 function Send-WmText([int64]$hwnd, [string]$text) {
@@ -188,7 +232,7 @@ function Invoke-Op($req) {
       if (-not $el) { return [pscustomobject]@{ ok = $false; code = 'NOT_FOUND'; ms = [int]$sw.ElapsedMilliseconds } }
       $script:Cache = New-Object System.Collections.ArrayList
       [void]$script:Cache.Add($el)
-      return [pscustomobject]@{ ok = $true; ref = 0; ms = [int]$sw.ElapsedMilliseconds; name = $el.Current.Name; cls = $el.Current.ClassName }
+      return [pscustomobject]@{ ok = $true; ref = 0; ms = [int]$sw.ElapsedMilliseconds; name = $el.Current.Name; cls = $el.Current.ClassName; at = @((Get-ClientCenter $el ([IntPtr][int64]($req.window -replace '^w-', ''))).x, (Get-ClientCenter $el ([IntPtr][int64]($req.window -replace '^w-', ''))).y) }
     }
 'find' {
       $hit = -1
@@ -218,6 +262,86 @@ function Invoke-Op($req) {
         }
       }
       return [pscustomobject]@{ ok = $false; code = 'NO_PATTERN' }
+    }
+    'rect' {
+      # 给出窗口的物理像素矩形与客户区尺寸：坐标通道要用它把 UIA 的屏幕矩形换算成客户坐标。
+      $h = [IntPtr][int64]($req.window -replace '^w-', '')
+      if ($h -eq [IntPtr]::Zero) { return [pscustomobject]@{ ok = $false; code = 'NO_WINDOW' } }
+      $wr = New-Object 'Hand.Native+RECT2'
+      $cr = New-Object 'Hand.Native+RECT2'
+      [void][Hand.Native]::GetWindowRect($h, [ref]$wr)
+      [void][Hand.Native]::GetClientRect($h, [ref]$cr)
+      return [pscustomobject]@{ ok = $true; left = $wr.L; top = $wr.T; right = $wr.R; bottom = $wr.B
+        width = ($wr.R - $wr.L); height = ($wr.B - $wr.T); clientW = $cr.R; clientH = $cr.B; dpi = $true }
+    }
+    'click' {
+      # 坐标点击，两种投递方式：
+      #   post   —— PostMessage 合成 WM_LBUTTONDOWN/UP，不动物理指针、不抢前台，代价是"不一定被吃"
+      #   cursor —— SetCursorPos + mouse_event，真指针，几乎一定生效，代价是抢指针与前台
+      # 两种都只报"投递了"，是否生效由调用方验证（返回值永远不是证据）。
+      if (-not $req.window) { return [pscustomobject]@{ ok = $false; code = 'NO_WINDOW' } }
+      $sw = [Diagnostics.Stopwatch]::StartNew()
+      $h = [IntPtr][int64]($req.window -replace '^w-', '')
+      $x = if ($null -ne $req.x) { [int]$req.x } else { -1 }
+      $y = if ($null -ne $req.y) { [int]$req.y } else { -1 }
+      # 也允许按名字点：坐标由本进程从 UIA 算，避免跨进程 DPI 空间不一致。
+      if (($x -lt 0 -or $y -lt 0) -and ($req.name -or $req.class)) {
+        $root = Get-ElementByWindowId $req.window
+        $conds = @()
+        if ($req.name)  { $conds += (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, [string]$req.name)) }
+        if ($req.class) { $conds += (New-Object System.Windows.Automation.PropertyCondition($AE::ClassNameProperty, [string]$req.class)) }
+        $cond = if ($conds.Count -eq 1) { $conds[0] } else { New-Object System.Windows.Automation.AndCondition($conds) }
+        $el = $root.FindFirst($TS::Descendants, $cond)
+        if (-not $el) { $sw.Stop(); return [pscustomobject]@{ ok = $false; code = 'NOT_FOUND'; ms = [int]$sw.ElapsedMilliseconds } }
+        $c = Get-ClientCenter $el $h
+        $x = $c.x; $y = $c.y
+      }
+      if ($x -lt 0 -or $y -lt 0) { return [pscustomobject]@{ ok = $false; code = 'NEED_POINT' } }
+      $before = New-Object 'Hand.Native+POINT'
+      [void][Hand.Native]::GetCursorPos([ref]$before)
+      $mode = if ($req.mode) { [string]$req.mode } else { 'post' }
+      $hold = if ($null -ne $req.holdMs) { [int]$req.holdMs } else { 30 }
+      if ($mode -eq 'cursor') {
+        $pt = New-Object 'Hand.Native+POINT'
+        $pt.X = $x; $pt.Y = $y
+        [void][Hand.Native]::ClientToScreen($h, [ref]$pt)
+        [void][Hand.Native]::SetCursorPos($pt.X, $pt.Y)
+        Start-Sleep -Milliseconds 8
+        [Hand.Native]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+        Start-Sleep -Milliseconds $hold
+        [Hand.Native]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+      } else {
+        # 合成消息必须投给"命中点下的那个子窗口"，而不是顶层窗口：
+        # 实测第一版按顶层投递，返回值 ok:true、指针不动，但 WinForms 三个控件一条日志都没写 ——
+        # 顶层窗只把消息交给自己，子控件收不到。这里逐层下降到最深的子 HWND，并把坐标换算成它的客户坐标。
+        $top = $h
+        $pt = New-Object 'Hand.Native+POINT'
+        $pt.X = $x; $pt.Y = $y
+        $cur = $top
+        for ($d = 0; $d -lt 8; $d++) {
+          $child = [Hand.Native]::ChildWindowFromPointEx($cur, $pt, 0x0003)  # SKIPINVISIBLE|SKIPDISABLED
+          if ($child -eq [IntPtr]::Zero -or $child -eq $cur) { break }
+          [void][Hand.Native]::MapWindowPoints($cur, $child, [ref]$pt, 1)
+          $cur = $child
+        }
+        $h = $cur
+        $lp = [IntPtr](($pt.Y -shl 16) -bor ($pt.X -band 0xFFFF))
+        [void][Hand.Native]::PostMessage($h, 0x0200, [IntPtr]0, $lp)
+        Start-Sleep -Milliseconds 8
+        [void][Hand.Native]::PostMessage($h, 0x0201, [IntPtr]1, $lp)
+        Start-Sleep -Milliseconds $hold
+        [void][Hand.Native]::PostMessage($h, 0x0202, [IntPtr]0, $lp)
+        $x = $pt.X; $y = $pt.Y
+      }
+      Start-Sleep -Milliseconds 25
+      $after = New-Object 'Hand.Native+POINT'
+      [void][Hand.Native]::GetCursorPos([ref]$after)
+      $sw.Stop()
+      return [pscustomobject]@{
+        ok = $true; via = $mode; at = @($x, $y); ms = [int]$sw.ElapsedMilliseconds; target = ('w-' + [int64]$h)
+        cursorBefore = @($before.X, $before.Y); cursorAfter = @($after.X, $after.Y)
+        pointerMoved = [bool]($before.X -ne $after.X -or $before.Y -ne $after.Y); delivered = 'unverified'
+      }
     }
     'setvalue' {
       $el = Get-RefEl $req.ref
@@ -326,7 +450,7 @@ try { $client.Connect($ConnectTimeoutMs) } catch {
 $w = New-Object System.IO.StreamWriter($client, (New-Object System.Text.UTF8Encoding($false)))
 $r = New-Object System.IO.StreamReader($client, [System.Text.Encoding]::UTF8)
 $w.AutoFlush = $true
-$body = [pscustomobject]@{ op = $Op; window = $Window; type = $Type; class = $Class; name = $Name; ref = $Ref; value = $Value; max = $Max; patterns = [bool]$Patterns }
+$body = [pscustomobject]@{ op = $Op; window = $Window; type = $Type; class = $Class; name = $Name; ref = $Ref; value = $Value; max = $Max; patterns = [bool]$Patterns; x = $X; y = $Y; mode = $ClickMode; holdMs = $HoldMs }
 $w.WriteLine(($body | ConvertTo-Json -Compress))
 $reply = $r.ReadLine()
 $w.Dispose(); $r.Dispose(); $client.Dispose()

@@ -295,7 +295,26 @@ agent-desktop get '@s8vctaek6ms03:e1' --property value
 - 连续操作同一窗口时，每次 dump 都会生成新 snap，旧 ref 会 `STALE_REF`，重新取表。
 - 实测：对完全在后台的窗口点 UIA 控件，前台窗口不变，动作照样生效——这是本 skill 的主力路径。
 
-坐标点击（只在 UIA 与 CDP 都无效、且用户明确同意时）：
+坐标点击（`hand` 自带，优先于 `agent-desktop mouse-click`）：
+
+```powershell
+# 按名字点：坐标由 hand 自己从 UIA 算，不跨进程传裸坐标
+handc --json '{"op":"click","window":"w-1234","name":"选项B","mode":"post"}'
+# 按坐标点（客户坐标，物理像素）；mode=post 不动物理指针，cursor 会抢指针
+handc --json '{"op":"click","window":"w-1234","x":420,"y":330,"mode":"post"}'
+handc --json '{"op":"rect","window":"w-1234"}'    # 窗口物理矩形 + 客户区尺寸，用来换算
+```
+
+- `post` 用 `PostMessage` 发 `WM_LBUTTONDOWN/UP`，**不移动指针、不抢前台**，但应用可以拒收；
+  `cursor` 用 `SetCursorPos` + `mouse_event`，几乎一定生效，代价是抢指针。
+- 消息必须投给"命中点下的那个子窗口"：投给顶层窗会返回 `ok:true` 却毫无效果（实测 0 行日志）。
+  `click` 内部已用 `ChildWindowFromPointEx` 逐层下降，别在外面自己发消息。
+- 坐标一律物理像素。`hand` 启动时已声明 Per-Monitor-V2；**外部进程不要自己算坐标传进来**，
+  非 DPI 感知进程算出来的点会整体偏 1/1.5（症状是"点 A 打开了 B"）。
+- 返回里的 `delivered` 恒为 `unverified`：点完必须复读目标状态，别拿 `ok:true` 当成功。
+- `agent-desktop mouse-click --xy` 只在 hand 的两条路都不通时用（见下条限制）。
+
+老的 `agent-desktop mouse-click` 路径：
 
 ```powershell
 agent-desktop mouse-click --xy "absX,absY" --headed
@@ -409,6 +428,25 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 已知边界：家庭版没有 gpedit，但计划任务可用；任务只在用户登录时运行（`Interactive`），
 不是系统服务，所以无人值守的锁屏场景要另测。
 
+## 装机自检：doctor.ps1（一条命令看四层）
+
+装完、换机、升级 `agent-desktop`、加了 jobs 脚本之后，先跑这一条，别等用的时候才发现某一层是空的：
+
+```powershell
+pwsh -NoProfile -File "$s\doctor.ps1"              # 只读：不改安装状态、不起常驻服务、不动提权通道
+pwsh -NoProfile -File "$s\doctor.ps1" -Deep        # 再加跑三条最小实路径
+pwsh -NoProfile -File "$s\doctor.ps1" -Json        # 机器可读，给台账用
+pwsh -NoProfile -File "$s\doctor.ps1" -Group elevate,runtime   # 只查某几组
+```
+
+四组检查：`repo`（关键文件、语法、**5.1 能否解析且带 BOM**、技能名、notes 可写）、`runtime`（pwsh 7 与 5.1、**冷启动成本**、agent-desktop 版本、node、RapidOCR、handc、OCR 常驻端口）、`elevate`（计划任务及其启用/权限/动作、运行器、**result.json 的 exit**、**批准目录 ACL**）、`hand`（管道、起停、记事本读表）。
+
+四态：`PASS` 通 / `WARN` 缺了也能用（可选层，会自动降级）/ `FAIL` 这一层用不了 / `SKIP` 没跑（要 `-Deep`，或本来就没起）。**WARN 不改退出码**：可选层没装不该挡住安装流程。退出码 `0` 无 FAIL、`1` 有 FAIL、`2` 参数错。
+
+`-Deep` 会真的走一次提权通道（跑 `01-self-test.ps1`，会改写 `result.json`）、起停一只常驻手、起一只自己的记事本读表后只关这一只。机器忙时每次起解释器要十几秒，整轮一到两分钟属正常读数，不是脚本坏了；超时用 `-TimeoutMs` 放宽。
+
+判据与修法见 `docs\安装自检.md`。
+
 ## 工具箱：一个入口，多条通道
 
 调用前先分型，别把所有事都塞给 UIA：
@@ -427,6 +465,7 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 | `offscreen` | 要用户完全看不见（Win32 应用）：离屏语义执行，输入注入不通 | `offscreen.ps1 -App <exe>` + `handc --pipe offhand` |
 | `archive` | 整理一堆文件：按类型归档、去重、处理重名、出报告、可重跑 | `archive.ps1 -Root <目录> -Out <目录> [-DryRun]`；先 `-DryRun` 看清单 |
 | `drive` | **一整件事**：多步 + 自动判完成 + 失败重试 + 出报告 | `drive.ps1 -Task task.json`，任务写法见下节 |
+| `click` | 语义通道报了 ok 但目标没动（自绘/Chromium 开关）：合成点击或真指针点击 | `handc --json '{"op":"click","window":"w-xxx","name":"开关名","mode":"post"}'` |
 | `bench` | 量"谁更快"，横向复跑五个引擎 | `bench\bench_rivals.py`，见 `references\cross-bench.md` |
 
 **调用约定（硬约束）：** 每步不要新起解释器——一次进程启动 2.2–2.6 s，比干活的 16 ms 贵两个数量级。
@@ -464,12 +503,39 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 }
 ```
 
-`op`：`locate` / `invoke` / `setvalue` / `get` / `dump` / `exec` / `wait`。
+`op`：`locate` / `invoke` / `setvalue` / `get` / `dump` / `click` / `exec` / `wait`。
 `verify`：`exists` / `gone` / `value` / `nodes` / `fileExists` / `fileCount` / `logContains`。
+
+**`via`：一条步骤按序换通道**（撞墙就换方法，不在同一个办法上死磕）：
+
+```json
+{ "id": "t1", "window": "w-1234", "settleMs": 400, "retry": 0,
+  "via": [
+    { "op": "invoke", "name": "启动时打开新对话" },
+    { "op": "click",  "name": "启动时打开新对话", "mode": "post" },
+    { "op": "click",  "name": "启动时打开新对话", "mode": "cursor" }
+  ],
+  "verify": { "logContains": { "path": "E:\\t\\switch.log", "text": "新对话=True" } }
+}
+```
+
+谁先过判据算谁成功，报告里记 `[通道k/n]`；`via` 里每一项都可以覆盖 `op`/`x`/`y`/`name`/`mode`/`settleMs`。
+
+按应用类型选首通道（默认顺序即此表）：
+
+| 应用类型 | 首选 | 次选 | 末选 |
+|---|---|---|---|
+| 原生 WinForms / WPF | `invoke`（InvokePattern） | `invoke`（Toggle/Selection） | `click post` |
+| 传统 Win32（只暴露 Pane+MSAA） | `setvalue`（WM_SETTEXT） | `click post` | — |
+| Chromium / Electron | `invoke`（能查到就用） | `click post` | `click cursor` |
+| Canvas / 游戏 / 纯自绘 | `click post` | `click cursor` | 交回人工 |
+| 有 CLI / COM | `exec` | — | — |
 
 三条规矩别绕开：动作前重新观测（`ref` 一次性，脚本已按此实现）；**判据只认可读状态，不认动作返回值**；一步失败只重试，不判整任务失败，失败原因会留在报告里。hand 服务不在时 `drive.ps1` 自己起、跑完自己关，所以入口只有一个。
 
-本机实测（`bench\drill_drive.ps1`，可复跑）：文件任务 4/4、11 434 ms；界面任务 3/3、1 818 ms；负向对照（点不存在的按钮）0/1、重试 3 次、`LOCATE_NOT_FOUND`。**报告里出现 `p_hat` 时必须连任务与步数一起说**，它只对那一组任务成立。
+本机实测（`bench\drill_drive.ps1`，可复跑）：文件任务 4/4、11 434 ms；界面任务 3/3、1 818 ms；负向对照（点不存在的按钮）0/1、重试 3 次、`LOCATE_NOT_FOUND`。通道升级（`E:\target-drive\click-esc.json`）：通道1 坐标打空 → 通道2 按名字点击 → 通过、`[通道2/2]`、1632 ms。**报告里出现 `p_hat` 时必须连任务与步数一起说**，它只对那一组任务成立。
+
+判据写法上有一条实测教训：**判据写严了会造假失败**。同一次任务里，动作确实成功（控件写了 `SNAP 选项A=False; 选项B=True; 选项C=False`），但判据写成整行相等 `SNAP 选项B=True` 就判 FAIL。判据要比真值松一格（只匹配关键片段），别把整行当等号。
 
 ## 参考文档
 
