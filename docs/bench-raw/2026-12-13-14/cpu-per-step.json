@@ -1,0 +1,70 @@
+connect failed: 所有的管道范例都在使用中。 (os error 231) (\\.\pipe\benchcpu). start it first: pwsh -NoProfile -File hand.ps1 -Serve
+{
+  "window": "w-348456106",
+  "name": "关闭",
+  "steps": 20,
+  "readyMs": 4460,
+  "rows": [
+    {
+      "round": 1,
+      "steps": 20,
+      "replies": 20,
+      "okCount": 20,
+      "wallMs": 791,
+      "cpuMs": 625,
+      "cpuMsPerStep": 31.25,
+      "wallMsPerStep": 39.57,
+      "stepMedianMs": 11
+    },
+    {
+      "round": 2,
+      "steps": 20,
+      "replies": 20,
+      "okCount": 20,
+      "wallMs": 382,
+      "cpuMs": 516,
+      "cpuMsPerStep": 25.78,
+      "wallMsPerStep": 19.13,
+      "stepMedianMs": 11
+    },
+    {
+      "round": 3,
+      "steps": 20,
+      "replies": 20,
+      "okCount": 20,
+      "wallMs": 354,
+      "cpuMs": 469,
+      "cpuMsPerStep": 23.44,
+      "wallMsPerStep": 17.73,
+      "stepMedianMs": 11
+    },
+    {
+      "round": 4,
+      "steps": 20,
+      "replies": 20,
+      "okCount": 20,
+      "wallMs": 349,
+      "cpuMs": 406,
+      "cpuMsPerStep": 20.31,
+      "wallMsPerStep": 17.47,
+      "stepMedianMs": 11
+    },
+    {
+      "round": 5,
+      "steps": 20,
+      "replies": 20,
+      "okCount": 20,
+      "wallMs": 332,
+      "cpuMs": 516,
+      "cpuMsPerStep": 25.78,
+      "wallMsPerStep": 16.65,
+      "stepMedianMs": 11
+    }
+  ],
+  "agg": {
+    "validRounds": 5,
+    "cpuPerStepMed": 25.78,
+    "cpuPerStepMin": 20.31,
+    "cpuPerStepMax": 31.25
+  }
+}

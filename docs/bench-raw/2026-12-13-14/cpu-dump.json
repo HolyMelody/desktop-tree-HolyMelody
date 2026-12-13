@@ -1,0 +1,47 @@
+{
+  "window": "",
+  "name": "关闭",
+  "steps": 3,
+  "readyMs": 4165,
+  "rows": [
+    {
+      "round": 1,
+      "steps": 3,
+      "replies": 3,
+      "okCount": 3,
+      "wallMs": 14828,
+      "cpuMs": 8531,
+      "cpuMsPerStep": 2843.75,
+      "wallMsPerStep": 4942.92,
+      "stepMedianMs": 4546
+    },
+    {
+      "round": 2,
+      "steps": 3,
+      "replies": 3,
+      "okCount": 2,
+      "wallMs": 53609,
+      "cpuMs": 2641,
+      "cpuMsPerStep": null,
+      "wallMsPerStep": 26804.83,
+      "stepMedianMs": 17380
+    },
+    {
+      "round": 3,
+      "steps": 3,
+      "replies": 3,
+      "okCount": 0,
+      "wallMs": 74836,
+      "cpuMs": 2859,
+      "cpuMsPerStep": null,
+      "wallMsPerStep": 74836.56,
+      "stepMedianMs": null
+    }
+  ],
+  "agg": {
+    "validRounds": 1,
+    "cpuPerStepMed": 2843.75,
+    "cpuPerStepMin": 2843.75,
+    "cpuPerStepMax": 2843.75
+  }
+}

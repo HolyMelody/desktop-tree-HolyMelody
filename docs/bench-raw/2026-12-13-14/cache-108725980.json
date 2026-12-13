@@ -1,0 +1,89 @@
+{
+  "window": "w-108725980",
+  "repeat": 3,
+  "rows": [
+    {
+      "variant": "cached",
+      "nodes": 64,
+      "ms": 280,
+      "sink": 448
+    },
+    {
+      "variant": "lazy",
+      "nodes": 64,
+      "ms": 177,
+      "sink": 448
+    },
+    {
+      "variant": "minimal",
+      "nodes": 64,
+      "ms": 43,
+      "sink": 128
+    },
+    {
+      "variant": "cached",
+      "nodes": 64,
+      "ms": 34,
+      "sink": 448
+    },
+    {
+      "variant": "lazy",
+      "nodes": 64,
+      "ms": 89,
+      "sink": 448
+    },
+    {
+      "variant": "minimal",
+      "nodes": 64,
+      "ms": 54,
+      "sink": 128
+    },
+    {
+      "variant": "cached",
+      "nodes": 64,
+      "ms": 45,
+      "sink": 448
+    },
+    {
+      "variant": "lazy",
+      "nodes": 64,
+      "ms": 88,
+      "sink": 448
+    },
+    {
+      "variant": "minimal",
+      "nodes": 64,
+      "ms": 35,
+      "sink": 128
+    }
+  ],
+  "summary": [
+    {
+      "variant": "cached",
+      "runs": 3,
+      "nodes": 64,
+      "medianMs": 45,
+      "minMs": 34,
+      "maxMs": 280,
+      "msPerNode": 0.7
+    },
+    {
+      "variant": "lazy",
+      "runs": 3,
+      "nodes": 64,
+      "medianMs": 89,
+      "minMs": 88,
+      "maxMs": 177,
+      "msPerNode": 1.39
+    },
+    {
+      "variant": "minimal",
+      "runs": 3,
+      "nodes": 64,
+      "medianMs": 43,
+      "minMs": 35,
+      "maxMs": 54,
+      "msPerNode": 0.67
+    }
+  ]
+}

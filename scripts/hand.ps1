@@ -264,15 +264,31 @@ if ($Serve) {
   $null = '{"op":"ping","window":null,"ref":-1,"max":10,"patterns":false}' | ConvertFrom-Json
   $null = ([pscustomobject]@{ ok = $true; pid = $PID }) | ConvertTo-Json -Compress
   $running = $true
-  # 一个实例复用到底：每接受完一个客户端就 Disconnect，再等下一个。
-  # 反面做法是每轮 New-Object 一个新实例——实测那样会漏实例，几轮之后抛
-  # "所有管道实例都在使用中"，服务端直接退出（高频短连接时必现）。
-  $srv = New-Object System.IO.Pipes.NamedPipeServerStream($PipeName, [System.IO.Pipes.PipeDirection]::InOut, 1, [System.IO.Pipes.PipeTransmissionMode]::Byte, [System.IO.Pipes.PipeOptions]::None)
+  function New-SrvPipe {
+    return (New-Object System.IO.Pipes.NamedPipeServerStream($PipeName, [System.IO.Pipes.PipeDirection]::InOut, 1, [System.IO.Pipes.PipeTransmissionMode]::Byte, [System.IO.Pipes.PipeOptions]::None))
+  }
+  # 一个实例只服务一个客户端：用完 Disconnect + Dispose，下一个客户端再建新的。
+  # 两条反面做法都实测踩过：
+  #   · 每轮 New-Object 却不 Dispose —— 漏实例，几轮后抛"所有管道实例都在使用中"，服务端退出；
+  #   · 一个实例 Disconnect 后继续 WaitForConnection —— 第二次必抛"Cannot access a closed pipe"，
+  #     静默 catch 掉就变成"服务进程活着、所有客户端都拿 ERROR_PIPE_BUSY"的无声挂死，
+  #     外观与"没启动"完全一致（本轮排查耗了半天就是这个）。
+  $srv = New-SrvPipe
   # 就绪消息放在实例建成之后：反过来写会在"管道名已被另一个服务占住"时
-  # 打印一句"已就绪"然后立刻死掉，看起来像启动成功（实测踩过）。
+  # 打印一句"已就绪"然后立刻死掉，看起来像启动成功。
   Write-Host "hand 服务已就绪：pipe=$PipeName pid=$PID（Ctrl+C 退出）"
   while ($running) {
-    try { $srv.WaitForConnection() } catch { Start-Sleep -Milliseconds 100; continue }
+    if (-not $srv) {
+      try { $srv = New-SrvPipe } catch { Start-Sleep -Milliseconds 300; continue }
+    }
+    try { $srv.WaitForConnection() }
+    catch {
+      Write-Host "接受连接失败：$($_.Exception.Message)"
+      try { $srv.Dispose() } catch { }
+      $srv = $null
+      Start-Sleep -Milliseconds 50
+      continue
+    }
     $reader = New-Object System.IO.StreamReader($srv, [System.Text.Encoding]::UTF8)
     $writer = New-Object System.IO.StreamWriter($srv, (New-Object System.Text.UTF8Encoding($false)))
     $writer.AutoFlush = $true
@@ -293,9 +309,11 @@ if ($Serve) {
       try { $writer.Dispose() } catch { }
       try { $reader.Dispose() } catch { }
       try { $srv.Disconnect() } catch { }
+      try { $srv.Dispose() } catch { }
+      $srv = $null
     }
   }
-  try { $srv.Dispose() } catch { }
+  if ($srv) { try { $srv.Dispose() } catch { } }
   return
 }
 
