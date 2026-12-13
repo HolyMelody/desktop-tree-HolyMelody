@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="460" viewBox="0 0 860 460" font-family="Segoe UI, Microsoft YaHei, system-ui, sans-serif">
+<rect width="860" height="460" fill="#ffffff"/>
+<text x="92" y="28" font-size="17" font-weight="600" fill="#1a1a1a">图 2　每一步要付多少：四种调用形态的单步耗时</text>
+<text x="92" y="46" font-size="12" fill="#6b7280">横轴对数；区间为该形态实测的 min–max，不是四分位。原生合批的 34 ms 是 682 ms / 20 步</text>
+<line x1="92" y1="382" x2="820" y2="382" stroke="#9ca3af" stroke-width="1"/>
+<line x1="92" y1="72" x2="92" y2="382" stroke="#9ca3af" stroke-width="1"/>
+<line x1="87" y1="10" x2="92" y2="10" stroke="#9ca3af"/>
+<text x="83" y="14" font-size="11" fill="#4b5563" text-anchor="end">10 ms</text>
+<line x1="92" y1="10" x2="820" y2="10" stroke="#e5e7eb" stroke-width="1"/>
+<line x1="87" y1="100" x2="92" y2="100" stroke="#9ca3af"/>
+<text x="83" y="104" font-size="11" fill="#4b5563" text-anchor="end">100 ms</text>
+<line x1="92" y1="100" x2="820" y2="100" stroke="#e5e7eb" stroke-width="1"/>
+<line x1="87" y1="1000" x2="92" y2="1000" stroke="#9ca3af"/>
+<text x="83" y="1004" font-size="11" fill="#4b5563" text-anchor="end">1 s</text>
+<line x1="92" y1="1000" x2="820" y2="1000" stroke="#e5e7eb" stroke-width="1"/>
+<line x1="87" y1="8000" x2="92" y2="8000" stroke="#9ca3af"/>
+<text x="83" y="8004" font-size="11" fill="#4b5563" text-anchor="end">8 s</text>
+<line x1="92" y1="8000" x2="820" y2="8000" stroke="#e5e7eb" stroke-width="1"/>
+<text x="456.0" y="422" font-size="12" fill="#374151" text-anchor="middle">单步耗时（对数轴）</text>
+<text transform="translate(22,227.0) rotate(-90)" font-size="12" fill="#374151" text-anchor="middle">调用形态</text>
+<line x1="160.39626419411513" y1="382" x2="160.39626419411513" y2="387" stroke="#9ca3af"/>
+<text x="160.39626419411513" y="402" font-size="11" fill="#4b5563" text-anchor="middle">10 ms</text>
+<line x1="387.60373580588487" y1="382" x2="387.60373580588487" y2="387" stroke="#9ca3af"/>
+<text x="387.60373580588487" y="402" font-size="11" fill="#4b5563" text-anchor="middle">100 ms</text>
+<line x1="614.8112074176545" y1="382" x2="614.8112074176545" y2="387" stroke="#9ca3af"/>
+<text x="614.8112074176545" y="402" font-size="11" fill="#4b5563" text-anchor="middle">1 s</text>
+<line x1="820.0" y1="382" x2="820.0" y2="387" stroke="#9ca3af"/>
+<text x="820.0" y="402" font-size="11" fill="#4b5563" text-anchor="middle">8 s</text>
+<text x="100" y="88.0" font-size="11" fill="#374151">一次性客户端（每步起 pwsh）</text>
+<line x1="717.4255875059285" y1="98.0" x2="781.7813893487232" y2="98.0" stroke="#ef4444" stroke-width="7" stroke-linecap="round" opacity="0.55"/>
+<circle cx="717.4255875059285" cy="98.0" r="4" fill="#ef4444"/>
+<circle cx="781.7813893487232" cy="98.0" r="4" fill="#ef4444"/>
+<text x="750" y="102.0" font-size="11" fill="#ef4444" font-weight="600">2.8–5.4 s</text>
+<text x="100" y="155.5" font-size="11" fill="#374151">合批 K=20（一次进程跑 20 步）</text>
+<line x1="428.9199576516291" y1="165.5" x2="463.59412697595974" y2="165.5" stroke="#f59e0b" stroke-width="7" stroke-linecap="round" opacity="0.55"/>
+<circle cx="428.9199576516291" cy="165.5" r="4" fill="#f59e0b"/>
+<circle cx="463.59412697595974" cy="165.5" r="4" fill="#f59e0b"/>
+<text x="473.59412697595974" y="169.5" font-size="11" fill="#f59e0b" font-weight="600">152–216 ms</text>
+<text x="100" y="223.0" font-size="11" fill="#374151">原生 handc 单发</text>
+<line x1="319.2074716117696" y1="233.0" x2="435.81434490986646" y2="233.0" stroke="#0ea5e9" stroke-width="7" stroke-linecap="round" opacity="0.55"/>
+<circle cx="319.2074716117696" cy="233.0" r="4" fill="#0ea5e9"/>
+<circle cx="435.81434490986646" cy="233.0" r="4" fill="#0ea5e9"/>
+<text x="445.81434490986646" y="237.0" font-size="11" fill="#0ea5e9" font-weight="600">50–163 ms</text>
+<text x="100" y="290.5" font-size="11" fill="#374151">原生 handc 合批 K=20</text>
+<line x1="281.1522451502474" y1="300.5" x2="283.1522451502474" y2="300.5" stroke="#22c55e" stroke-width="7" stroke-linecap="round" opacity="0.55"/>
+<circle cx="281.1522451502474" cy="300.5" r="4" fill="#22c55e"/>
+<text x="291.1522451502474" y="304.5" font-size="11" fill="#22c55e" font-weight="600">34 ms</text>
+<text x="100" y="358.0" font-size="11" fill="#374151">常驻手单步（热态）</text>
+<line x1="178.38683490766545" y1="368.0" x2="384.5981749947097" y2="368.0" stroke="#22c55e" stroke-width="7" stroke-linecap="round" opacity="0.55"/>
+<circle cx="178.38683490766545" cy="368.0" r="4" fill="#22c55e"/>
+<circle cx="384.5981749947097" cy="368.0" r="4" fill="#22c55e"/>
+<text x="394.5981749947097" y="372.0" font-size="11" fill="#22c55e" font-weight="600">12–97 ms</text>
+</svg>

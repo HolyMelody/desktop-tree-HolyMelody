@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="460" viewBox="0 0 860 460" font-family="Segoe UI, Microsoft YaHei, system-ui, sans-serif">
+<rect width="860" height="460" fill="#ffffff"/>
+<text x="92" y="28" font-size="17" font-weight="600" fill="#1a1a1a">图 3　节点数 vs 耗时：7.5 ms/节点的斜率就是那堵墙</text>
+<text x="92" y="46" font-size="12" fill="#6b7280">实测点，纵轴线性。虚线为 (2,16)→(586,4400) 的连线，斜率 ≈7.5 ms/节点</text>
+<line x1="92" y1="382" x2="820" y2="382" stroke="#9ca3af" stroke-width="1"/>
+<line x1="92" y1="72" x2="92" y2="382" stroke="#9ca3af" stroke-width="1"/>
+<line x1="87" y1="382.0" x2="92" y2="382.0" stroke="#9ca3af"/>
+<text x="83" y="386.0" font-size="11" fill="#4b5563" text-anchor="end">0</text>
+<line x1="92" y1="382.0" x2="820" y2="382.0" stroke="#e5e7eb" stroke-width="1"/>
+<line x1="87" y1="304.5" x2="92" y2="304.5" stroke="#9ca3af"/>
+<text x="83" y="308.5" font-size="11" fill="#4b5563" text-anchor="end">1200</text>
+<line x1="92" y1="304.5" x2="820" y2="304.5" stroke="#e5e7eb" stroke-width="1"/>
+<line x1="87" y1="227.0" x2="92" y2="227.0" stroke="#9ca3af"/>
+<text x="83" y="231.0" font-size="11" fill="#4b5563" text-anchor="end">2400</text>
+<line x1="92" y1="227.0" x2="820" y2="227.0" stroke="#e5e7eb" stroke-width="1"/>
+<line x1="87" y1="149.5" x2="92" y2="149.5" stroke="#9ca3af"/>
+<text x="83" y="153.5" font-size="11" fill="#4b5563" text-anchor="end">3600</text>
+<line x1="92" y1="149.5" x2="820" y2="149.5" stroke="#e5e7eb" stroke-width="1"/>
+<line x1="87" y1="72.0" x2="92" y2="72.0" stroke="#9ca3af"/>
+<text x="83" y="76.0" font-size="11" fill="#4b5563" text-anchor="end">4800</text>
+<line x1="92" y1="72.0" x2="820" y2="72.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="456.0" y="422" font-size="12" fill="#374151" text-anchor="middle">窗口节点数</text>
+<text transform="translate(22,227.0) rotate(-90)" font-size="12" fill="#374151" text-anchor="middle">耗时 (ms)</text>
+<line x1="92.0" y1="382" x2="92.0" y2="387" stroke="#9ca3af"/>
+<text x="92.0" y="402" font-size="11" fill="#4b5563" text-anchor="middle">0</text>
+<line x1="213.33333333333331" y1="382" x2="213.33333333333331" y2="387" stroke="#9ca3af"/>
+<text x="213.33333333333331" y="402" font-size="11" fill="#4b5563" text-anchor="middle">100</text>
+<line x1="334.66666666666663" y1="382" x2="334.66666666666663" y2="387" stroke="#9ca3af"/>
+<text x="334.66666666666663" y="402" font-size="11" fill="#4b5563" text-anchor="middle">200</text>
+<line x1="456.0" y1="382" x2="456.0" y2="387" stroke="#9ca3af"/>
+<text x="456.0" y="402" font-size="11" fill="#4b5563" text-anchor="middle">300</text>
+<line x1="577.3333333333333" y1="382" x2="577.3333333333333" y2="387" stroke="#9ca3af"/>
+<text x="577.3333333333333" y="402" font-size="11" fill="#4b5563" text-anchor="middle">400</text>
+<line x1="698.6666666666667" y1="382" x2="698.6666666666667" y2="387" stroke="#9ca3af"/>
+<text x="698.6666666666667" y="402" font-size="11" fill="#4b5563" text-anchor="middle">500</text>
+<line x1="820.0" y1="382" x2="820.0" y2="387" stroke="#9ca3af"/>
+<text x="820.0" y="402" font-size="11" fill="#4b5563" text-anchor="middle">600</text>
+<line x1="94.42666666666666" y1="380.96666666666664" x2="803.0133333333333" y2="97.83333333333337" stroke="#9ca3af" stroke-dasharray="6 5" stroke-width="1.5"/>
+<circle cx="94.42666666666666" cy="380.96666666666664" r="6" fill="#0ea5e9" opacity="0.85"/>
+<text x="104.42666666666666" y="372.96666666666664" font-size="10.5" fill="#374151" text-anchor="start">记事本窗口根　16 ms</text>
+<circle cx="116.26666666666667" cy="375.73541666666665" r="6" fill="#22c55e" opacity="0.85"/>
+<text x="126.26666666666667" y="367.73541666666665" font-size="10.5" fill="#374151" text-anchor="start">离屏画图　97 ms</text>
+<circle cx="116.26666666666667" cy="372.37708333333336" r="6" fill="#22c55e" opacity="0.85"/>
+<text x="126.26666666666667" y="364.37708333333336" font-size="10.5" fill="#374151" text-anchor="start">离屏写字板　149 ms</text>
+<circle cx="123.54666666666667" cy="378.609375" r="6" fill="#0ea5e9" opacity="0.85"/>
+<text x="133.54666666666668" y="370.609375" font-size="10.5" fill="#374151" text-anchor="start">pywinauto 26 节点　52.5 ms</text>
+<circle cx="179.36" cy="359.7833333333333" r="6" fill="#0ea5e9" opacity="0.85"/>
+<text x="189.36" y="351.7833333333333" font-size="10.5" fill="#374151" text-anchor="start">主桌面计算器　344 ms</text>
+<circle cx="191.49333333333334" cy="97.83333333333337" r="6" fill="#f59e0b" opacity="0.85"/>
+<text x="201.49333333333334" y="89.83333333333337" font-size="10.5" fill="#374151" text-anchor="start">agent-desktop（截断 82）　4400 ms</text>
+<circle cx="784.8133333333333" cy="114.49583333333334" r="6" fill="#0ea5e9" opacity="0.85"/>
+<text x="772.8133333333333" y="102.49583333333334" font-size="10.5" fill="#374151" text-anchor="end">豆包 locate 全树　4142 ms</text>
+<circle cx="803.0133333333333" cy="97.83333333333337" r="6" fill="#0ea5e9" opacity="0.85"/>
+<text x="791.0133333333333" y="85.83333333333337" font-size="10.5" fill="#374151" text-anchor="end">豆包 dump 全树　4400 ms</text>
+<text x="456.0" y="185.02083333333334" font-size="11" fill="#6b7280">常数项小、斜率固定：树越大越慢，换语言/换进程都不改这一项</text>
+</svg>

@@ -263,11 +263,16 @@ if ($Serve) {
   # 不预热的话第一个真实请求会被这笔开销污染（实测探测 1.7 s，预热后约 90 ms）。
   $null = '{"op":"ping","window":null,"ref":-1,"max":10,"patterns":false}' | ConvertFrom-Json
   $null = ([pscustomobject]@{ ok = $true; pid = $PID }) | ConvertTo-Json -Compress
-  Write-Host "hand 服务已就绪：pipe=$PipeName pid=$PID（Ctrl+C 退出）"
   $running = $true
+  # 一个实例复用到底：每接受完一个客户端就 Disconnect，再等下一个。
+  # 反面做法是每轮 New-Object 一个新实例——实测那样会漏实例，几轮之后抛
+  # "所有管道实例都在使用中"，服务端直接退出（高频短连接时必现）。
+  $srv = New-Object System.IO.Pipes.NamedPipeServerStream($PipeName, [System.IO.Pipes.PipeDirection]::InOut, 1, [System.IO.Pipes.PipeTransmissionMode]::Byte, [System.IO.Pipes.PipeOptions]::None)
+  # 就绪消息放在实例建成之后：反过来写会在"管道名已被另一个服务占住"时
+  # 打印一句"已就绪"然后立刻死掉，看起来像启动成功（实测踩过）。
+  Write-Host "hand 服务已就绪：pipe=$PipeName pid=$PID（Ctrl+C 退出）"
   while ($running) {
-    $srv = New-Object System.IO.Pipes.NamedPipeServerStream($PipeName, [System.IO.Pipes.PipeDirection]::InOut, 1, [System.IO.Pipes.PipeTransmissionMode]::Byte, [System.IO.Pipes.PipeOptions]::None)
-    $srv.WaitForConnection()
+    try { $srv.WaitForConnection() } catch { Start-Sleep -Milliseconds 100; continue }
     $reader = New-Object System.IO.StreamReader($srv, [System.Text.Encoding]::UTF8)
     $writer = New-Object System.IO.StreamWriter($srv, (New-Object System.Text.UTF8Encoding($false)))
     $writer.AutoFlush = $true
@@ -287,9 +292,10 @@ if ($Serve) {
     } finally {
       try { $writer.Dispose() } catch { }
       try { $reader.Dispose() } catch { }
-      try { $srv.Dispose() } catch { }
+      try { $srv.Disconnect() } catch { }
     }
   }
+  try { $srv.Dispose() } catch { }
   return
 }
 
