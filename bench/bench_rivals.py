@@ -73,6 +73,14 @@ def bench_pywinauto_action(hwnd, runs):
     app = Application(backend="win32").connect(handle=hwnd)
     dlg = app.window(handle=hwnd)
     edit = dlg.child_window(class_name="Edit")
+    if not edit.exists(timeout=1):
+        edits = [
+            item for item in dlg.descendants()
+            if "EDIT" in (item.element_info.class_name or "").upper()
+        ]
+        if not edits:
+            raise RuntimeError("no Edit control found below the explicit target HWND")
+        edit = edits[0]
     act, ver, ok = [], [], 0
     for i in range(runs):
         want = f"rival-{i}"
@@ -104,10 +112,20 @@ def main():
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--skip-mcp", action="store_true")
+    ap.add_argument("--hwnd", type=lambda value: int(value, 0), help="explicit target HWND; requires --skip-mcp")
     args = ap.parse_args()
 
-    hwnd = find_notepad()
-    out = {"hwnd": hwnd, "runs": args.runs}
+    if args.hwnd is not None:
+        if not args.skip_mcp:
+            ap.error("--hwnd requires --skip-mcp because Windows-MCP scans the whole desktop")
+        if not USER32.IsWindow(ctypes.c_void_p(args.hwnd)):
+            ap.error("--hwnd does not identify a live window")
+        hwnd = args.hwnd
+        target = "explicit_hwnd"
+    else:
+        hwnd = find_notepad()
+        target = "visible_notepad"
+    out = {"hwnd": hwnd, "target": target, "runs": args.runs}
 
     out["pywinauto_uia"] = bench_pywinauto(hwnd, "uia", args.runs)
     out["pywinauto_win32"] = bench_pywinauto(hwnd, "win32", args.runs)
