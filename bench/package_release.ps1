@@ -1,4 +1,4 @@
-﻿<# Build a relocatable source package and verify the extracted files by SHA-256. #>
+﻿<# Build a tracked-source archive and verify extracted files by SHA-256. Runtime paths expect the documented install directory. #>
 [CmdletBinding()]
 param([string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
