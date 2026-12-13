@@ -341,3 +341,7 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 - `references/electron.md` — Chromium / Electron 三型分型、实测读数、三种解法与出处
 - `references/sources.md` — UFO²、OmniParser、Windows-Use、Computer Use 等方案拆解，
   每一家取了什么、丢了什么、为什么
+- `docs/方法谱系与代价测量.md` — 设计依据（六族谱系、代价模型、全部实测台账）
+- `docs/常驻手实测.md` — `hand.ps1` 的方法、负载表、边界与复现
+- `docs/跨方案同题实测.md` — 与本仓库同题对照的五个引擎、读数与"能抄/不能抄"
+- 横向复跑：`..\rivals-bench\SKILL.md`
