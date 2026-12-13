@@ -1,6 +1,7 @@
 # 本地状态，不入库
 notes/*.txt
 notes/*.log
+notes/*.jsonl
 
 # 临时产物
 *.png
@@ -11,4 +12,4 @@ __pycache__/
 # 编辑器
 .vscode/
 .DS_Store
-Thumbs.dbnotes/*.jsonl
+Thumbs.db
