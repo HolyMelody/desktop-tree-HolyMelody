@@ -107,6 +107,54 @@ $cls = $sb.ToString()
 $procId = [uint32]0
 [void][TR.Win]::GetWindowThreadProcessId($hwnd, [ref]$procId)
 
+# ---------------- 档案热路径：FRESH 档案直接给通道，跳过 UIA snapshot（4 s 级）与 CDP 探测 ----------------
+# 只读不写：写档权在 onboard.ps1（改动留 .bak），路由层不改自己的知识库。
+# 失效触发器与 onboard 一致：exe 版本 / 窗口类名 / schema 版本；任一过期就走下面的实测路径。
+$profDir = Join-Path (Split-Path -Parent $PSCommandPath | Split-Path -Parent) 'notes\profiles'
+$hot = $null
+try {
+  $procName = (Get-Process -Id $procId -ErrorAction SilentlyContinue).ProcessName
+  $profFile = Join-Path $profDir ("$procName.json")
+  if ($procName -and (Test-Path -LiteralPath $profFile)) {
+    $prof = Get-Content -LiteralPath $profFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $exeVer = (Get-Process -Id $procId -ErrorAction SilentlyContinue).FileVersion
+    $stale = @()
+    if ($prof.schemaVersion -ne 1) { $stale += 'schema 版本' }
+    if ($prof.exeVersion -and $exeVer -and ($prof.exeVersion -ne $exeVer)) { $stale += 'exe 版本' }
+    if ($prof.windowClass -ne $cls) { $stale += '窗口类名' }
+    if ($stale.Count -eq 0) { $hot = $prof }
+  }
+} catch { $hot = $null }
+
+if ($hot) {
+  $channel = [string]$hot.route.channel
+  $why = [string]$hot.route.why
+  if ($handOk -and $channel -eq 'uia') {
+    $channel = 'hand'
+    $why = "常驻手在线（管道探测 ${handMs} ms）：观察走管道，单步只付树遍历；$why"
+  } elseif (-not $handOk -and $channel -eq 'hand') {
+    $channel = 'uia'
+    $why = "常驻手不在线，退回 UIA；$why"
+  }
+  $why = "档案热路径（建于 $($hot.profiledAt)）：$why"
+  $res = [pscustomobject]@{
+    window = $w.id; app = $w.app_name; pid = $procId; class = $cls
+    chromium = $hot.route.chromium; cdp_ok = $hot.route.cdp_ok; cdp_targets = $hot.route.cdp_targets
+    uia_ms = $hot.route.uia_ms; uia_refs = $hot.route.uia_refs; uia_complete = $hot.route.uia_complete
+    uia_warming = $hot.route.uia_warming; uia_error = $hot.route.uia_error
+    hand_ok = $handOk; hand_ms = $handMs
+    channel = $channel; why = $why; source = 'profile'
+  }
+  if ($Json) { $res | ConvertTo-Json -Depth 4 } else {
+    "窗口   : {0}  {1}  pid={2}" -f $res.window, $res.app, $res.pid
+    "类名   : {0}   Chromium={1}" -f $res.class, $res.chromium
+    "通道   : {0}" -f $res.channel
+    "理由   : {0}" -f $res.why
+    "来源   : profile（建于 {0}）；失效触发器未命中。要重测：onboard.ps1 -Window {1}" -f $hot.profiledAt, $w.id
+  }
+  return
+}
+
 # --- 进程成员：Chromium/Electron 一定带 chrome.dll 或 element/electron 模块 ---
 $modules = @()
 try { $modules = (Get-Process -Id $procId -ErrorAction Stop).Modules | ForEach-Object { $_.ModuleName } } catch {}
@@ -163,7 +211,7 @@ $res = [pscustomobject]@{
   chromium = $isChromium; cdp_ok = $cdpOk; cdp_targets = $cdpTargets
   uia_ms = $uiaMs; uia_refs = $refs; uia_complete = $complete; uia_warming = $warming; uia_error = $err
   hand_ok = $handOk; hand_ms = $handMs
-  channel = $channel; why = $why
+  channel = $channel; why = $why; source = 'live'
 }
 
 if ($Json) { $res | ConvertTo-Json -Depth 4 } else {
@@ -174,6 +222,7 @@ if ($Json) { $res | ConvertTo-Json -Depth 4 } else {
   "常驻手 : {0} (探测 {1} ms)" -f $res.hand_ok, $res.hand_ms
   "通道   : {0}" -f $res.channel
   "理由   : {0}" -f $res.why
+  "来源   : live（实测）"
 }
 
 
