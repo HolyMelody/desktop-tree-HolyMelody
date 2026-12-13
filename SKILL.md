@@ -470,7 +470,7 @@ pwsh -NoProfile -File "$s\doctor.ps1" -Group elevate,runtime   # 只查某几组
 | `drive` | **一整件事**：多步 + 自动判完成 + 失败重试 + 出报告 | `drive.ps1 -Task task.json`，任务写法见下节 |
 | `click` | 语义通道报了 ok 但目标没动（自绘/Chromium 开关）：合成点击或真指针点击 | `handc --json '{"op":"click","window":"w-xxx","name":"开关名","mode":"post"}'` |
 | `onboard` | 首次使用一个应用：建档（通道 + 能力普查 + 失效触发器），之后查档不重探；回写经验留 `.bak` 可回滚 | `onboard.ps1 -Window w-xxx`（`-Check` 查新鲜度 exit 0/3/4；`-App <名> -MergeQuirkCode <码> -MergeQuirkNote <话>` 回写；`-MarkUse`；`-List`） |
-| `bench` | 量"谁更快"，横向复跑五个引擎 | `bench\bench_rivals.py`，见 `references\cross-bench.md`；隔离对照用 `bench\check_hidden_edit_target.ps1`，不指定 HWND 时不要运行会扫描桌面的 MCP 对照 |
+| `bench` | 量"谁更快"，横向复跑五个引擎 | `bench\bench_rivals.py`，见 `references\cross-bench.md`；隔离对照用 `bench\check_hidden_edit_target.ps1`（需 pywinauto venv 和已构建 handc），不指定 HWND 时不要运行会扫描桌面的 MCP 对照 |
 
 **调用约定（硬约束）：** 每步不要新起解释器——一次进程启动 2.2–2.6 s，比干活的 16 ms 贵两个数量级。
 单步走常驻（`hand -Serve` 管道）；连不上就一次进程里跑 K 步（K=20 约 126 ms/步）；
