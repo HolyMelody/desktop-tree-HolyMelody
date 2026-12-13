@@ -3,3 +3,5 @@ notes/
 *.log
 bench/venv/
 bench/__pycache__/
+# Rust 构建产物
+native/**/target/
