@@ -382,6 +382,7 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 - ref 只在自己那次快照里有效，跨调用必 `STALE_REF`，重新 dump 而不是重试。
 - 起 `-Serve` 前确认只有一个：管道名被别的实例占住时，新进程连实例都建不出来。老版本会先打印"已就绪"再退出（看起来像启动成功），现在提示语放在建实例之后，但仍应只留一个手。
 - 客户端报 `ERROR_PIPE_BUSY`（"所有的管道范例都在使用中"）**不等于服务没起**：先看服务端日志有没有"接受连接失败"。服务端把实例用废了（`Disconnect()` 后又复用同一实例，第二次 `WaitForConnection()` 必抛 `Cannot access a closed pipe`）时，进程活着但谁都连不上。现在的代码是一客户端一实例，遇到这条报错就重启服务。
+- serve 模式当前有两个已知缺陷（2026-12-14，台账 #82）：响应里**中文变 `?`**、name 含 `"` 时 **JSON 解析失败**。大树 dump 与中文名搜索走一次性客户端（`hand.ps1 -Op dump` / `-Op locate`），serve 上只跑 locate/click/invoke 这类小响应操作，修复前别在 serve 上依赖中文响应内容。
 - 默认 headless。`--headed` 只在用户明确要求真实鼠标/前台操作时加，不用于绕过失败。
 - 截图与 OCR 结果含屏幕内容，按敏感数据处理，临时 PNG 用完即删（`see.ps1` 默认删）。
 - 折叠只吃"无 ref 的空壳容器"，有 ref 的一律展示，宁可截断也不隐瞒。
@@ -447,6 +448,8 @@ pwsh -NoProfile -File "$s\doctor.ps1" -Group elevate,runtime   # 只查某几组
 
 判据与修法见 `docs\安装自检.md`。
 
+**doctor 必须在 pwsh 7 下跑。** 5.1 下 `rt.ad`（npm 无扩展名 shim 被当成坏路径）、`elv.runner`/`elv.acl`（收紧后的 ACL 普通用户读不了）会假 FAIL——2026-12-14 实测 5.1 报 3 FAIL 全为假阳性，7 下 plain 15 PASS / `-Deep` 18 PASS 全 0 FAIL。`FAIL` 先换 7 重跑一遍再定性。
+
 ## 工具箱：一个入口，多条通道
 
 调用前先分型，别把所有事都塞给 UIA：
@@ -477,9 +480,13 @@ pwsh -NoProfile -File "$s\doctor.ps1" -Group elevate,runtime   # 只查某几组
 `{"ok":true,"delivered":"unverified"}` 只代表"投递了"：在豆包的开关上实测过 `ok:true` 配 **0.00% 像素变化**
 （86 710 个采样点）。判生效要么读回值，要么比像素，别信返回值。
 
-**Electron 客户端的设置面板基本改不动。** 开关在能力探测里自称 `acts=value,toggle`，真调用大半
-`NO_PATTERN`，偶发"成功"也没有任何可见变化——见 `docs\方法谱系与代价测量.md` 8.17 靶子 A。
-这类窗口要么走 CDP，要么坐标点击（会动指针、会抢前台），语义通道不要抱期望。
+**Electron 客户端的设置面板：语义通道改不动，坐标通道已验证能改。** 开关在能力探测里自称
+`acts=value,toggle`，真调用大半 `NO_PATTERN`，偶发"成功"也没有任何可见变化（8.17 靶子 A）。
+但 `post` 合成点击已在豆包真实设置开关上验证生效（2026-12-14，见论文 8.22）：OCR 锚定文字 →
+截图上按颜色找开关药丸（ON=主题蓝：B≥200、R<130）→ 折成客户坐标发
+`{"op":"click","x":..,"y":..,"mode":"post"}`，一次命中、指针不动、前台不变，应用还自发弹出确认 toast。
+定位要点：OCR 给的是**文字**的坐标，开关在行的另一侧，动作坐标必须回到像素层再取一次；
+frame→client 的 offset 用 `GetWindowRect`/`ClientToScreen` 现场算（豆包最大化无边框时是 (11,11)）。
 
 `fastsh` 的三十余个内置命令说明留在它自己的 `SKILL.md` 里，本文件只留路由，不复制一份——
 两份说明必然不同步，路由表同步一处就够了。
@@ -533,7 +540,9 @@ pwsh -NoProfile -File "$s\doctor.ps1" -Group elevate,runtime   # 只查某几组
 
 三条规矩别绕开：动作前重新观测（`ref` 一次性，脚本已按此实现）；**判据只认可读状态，不认动作返回值**；一步失败只重试，不判整任务失败，失败原因会留在报告里。hand 服务不在时 `drive.ps1` 自己起、跑完自己关，所以入口只有一个。
 
-本机实测（`bench\drill_drive.ps1`，可复跑）：文件任务 4/4、11 434 ms；界面任务 3/3、1 818 ms；负向对照（点不存在的按钮）0/1、重试 3 次、`LOCATE_NOT_FOUND`。通道升级（`E:\target-drive\click-esc.json`）：通道1 坐标打空 → 通道2 按名字点击 → 通过、`[通道2/2]`、1632 ms。**报告里出现 `p_hat` 时必须连任务与步数一起说**，它只对那一组任务成立。
+**`settleMs` 的语义（自适应）**：带 `verify` 的步不再是"睡满 settleMs 再判"——先睡 60 ms 最小反应窗，然后每 80 ms 轮询一次判据，判据一过立刻走，`settleMs` 只当上限（默认 250）；**无 `verify` 的步保留原语义**（睡满 settleMs）。实测 ui 热步 726 → 180–207 ms；代价是判据型步骤会多跑几次只读校验，对只读判据可以忽略。
+
+本机实测（`bench\drill_drive.ps1`，可复跑）：界面任务 3/3、**1120 ms**（自适应 settle 后，改前 1818–2179 ms）；文件任务 4/4；恢复任务 8/8（invoke 步 410–460 → 137–218 ms）；负向对照（点不存在的按钮）0/1、重试 3 次、`LOCATE_NOT_FOUND`。通道升级（`E:\target-drive\click-esc.json`）：通道1 坐标打空 → 通道2 按名字点击 → 通过、`[通道2/2]`、1632 ms。**报告里出现 `p_hat` 时必须连任务与步数一起说**，它只对那一组任务成立。
 
 判据写法上有一条实测教训：**判据写严了会造假失败**。同一次任务里，动作确实成功（控件写了 `SNAP 选项A=False; 选项B=True; 选项C=False`），但判据写成整行相等 `SNAP 选项B=True` 就判 FAIL。判据要比真值松一格（只匹配关键片段），别把整行当等号。
 

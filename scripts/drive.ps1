@@ -1,4 +1,4 @@
-<#
+﻿<#
   drive.ps1 — 任务级驱动器：把 observe → act → verify → 重试 串成一条循环，由脚本自己跑完一件"事"。
 
   为什么需要它：hand.ps1 解决"一步多快"，archive.ps1 解决"一类事怎么做"，但"做完这件事算不算完成"
@@ -267,14 +267,27 @@ try {
         }
 
         if ($actOk) {
-          if ($ch.settleMs) { Start-Sleep -Milliseconds ([int]$ch.settleMs) } else { Start-Sleep -Milliseconds 250 }
-          try {
-            $v = Test-Verify $ch.verify $ch
-            if ($v.ok) { $stepOk = $true; $winVia = $ci; $why = "判据通过：$($v.why)" }
-            else { $why = "判据未过：$($v.why)" }
-          } catch {
-            $why = "判据异常：$($_.Exception.Message)"
+          # 自适应 settle：固定 sleep 是按"最坏情况的 UI 更新延迟"付费（实测占任务每步的 6 成）。
+          # 改为先给 60 ms 最小反应窗，然后轮询判据（80 ms 间隔），判据一过立刻走，settleMs 只当上限。
+          # 无判据的步骤保留原语义：settleMs（默认 250）是唯一节奏，轮询无从谈起。
+          $cap = if ($ch.settleMs) { [int]$ch.settleMs } else { 250 }
+          $v = $null
+          if (-not $ch.verify) {
+            Start-Sleep -Milliseconds $cap
+          } else {
+            Start-Sleep -Milliseconds 60
+            $pollSw = [Diagnostics.Stopwatch]::StartNew()
+            while ($true) {
+              try { $v = Test-Verify $ch.verify $ch } catch {
+                $v = [pscustomobject]@{ ok = $false; why = "判据异常：$($_.Exception.Message)" }
+              }
+              if ($v.ok) { break }
+              if ($pollSw.ElapsedMilliseconds -ge $cap) { break }
+              Start-Sleep -Milliseconds 80
+            }
           }
+          if ($v -and $v.ok) { $stepOk = $true; $winVia = $ci; $why = "判据通过：$($v.why)" }
+          else { $why = if ($v) { "判据未过：$($v.why)" } else { '判据未过（无判据）' } }
         }
         $swA.Stop()
         $attempts += [pscustomobject]@{ via = $ci; op = $ch.op; attempt = $a; actOk = $actOk; ok = $stepOk; ms = [int]$swA.ElapsedMilliseconds; why = $why }
