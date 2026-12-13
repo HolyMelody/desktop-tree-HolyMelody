@@ -6,13 +6,20 @@ $root = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $env:TEMP ('desktop-tree-release-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $OutputDirectory) { throw "Output directory already exists: $OutputDirectory" }
+$rootPrefix = $root.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+if ($OutputDirectory.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Output directory must be outside the repository' }
+$status = & git -C $root status --porcelain --untracked-files=normal
+if ($LASTEXITCODE -ne 0) { throw 'git status failed' }
+if (@($status | Where-Object { $_.Trim() }).Count -gt 0) { throw 'Release packaging requires a clean working tree and index' }
+$revision = (& git -C $root rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or -not $revision) { throw 'Unable to read source revision' }
 $parent = Split-Path -Parent $OutputDirectory
 New-Item -ItemType Directory -Path $parent -Force | Out-Null
 $stage = Join-Path $parent ('.desktop-tree-stage-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage | Out-Null
 $zipPath = Join-Path $OutputDirectory 'desktop-tree-HolyMelody.zip'
 try {
-  $listed = & git -C $root ls-files --cached --others --exclude-standard -z
+  $listed = & git -C $root ls-files --cached -z
   if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed' }
   $paths = @(([string]$listed) -split [char]0 | Where-Object { $_ })
   if ($paths.Count -lt 1) { throw 'No distributable files found' }
@@ -26,7 +33,7 @@ try {
     Copy-Item -LiteralPath $source -Destination $destination
     $entries.Add([pscustomobject]@{path=$relative.Replace('\','/');sha256=(Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant();bytes=(Get-Item -LiteralPath $destination).Length})
   }
-  $manifest = [ordered]@{schemaVersion=1;createdAt=(Get-Date).ToString('o');source='working-tree tracked and non-ignored files';fileCount=$entries.Count;files=@($entries)}
+  $manifest = [ordered]@{schemaVersion=1;createdAt=(Get-Date).ToString('o');sourceRevision=$revision;source='clean Git commit tracked files';fileCount=$entries.Count;files=@($entries)}
   $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $stage 'PACKAGE-MANIFEST.json') -Encoding UTF8
   New-Item -ItemType Directory -Path $OutputDirectory | Out-Null
   Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zipPath -CompressionLevel Optimal

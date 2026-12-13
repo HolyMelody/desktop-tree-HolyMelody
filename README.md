@@ -153,4 +153,4 @@ notes\                每台机器的本地状态（端口号、python 路径）
 pwsh -NoProfile -File .\bench\package_release.ps1 -OutputDirectory "$env:TEMP\desktop-tree-release-check"
 ```
 
-输出目录必须尚不存在。打包范围为 Git 跟踪文件与未忽略文件，因此可以包含尚未提交的工作树改动。解压复读只验证包内文件与清单一致，不代表干净 Windows 安装、升级或回滚已验收。
+输出目录必须尚不存在且位于仓库外。打包要求 Git 工作树和暂存区干净，只收录当前提交的跟踪文件，并在清单内记录提交号。解压复读只验证包内文件与清单一致，不代表干净 Windows 安装、升级或回滚已验收。
