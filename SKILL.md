@@ -1,0 +1,256 @@
+---
+name: desktop-tree-HolyMelody
+tags: windows-automation, accessibility, uia, ocr, cdp, gui-agents, token-saving, memory, zero-interference
+requirements:
+  - agent-desktop
+description: >
+  One entry for seeing a Windows window without taking the mouse: compressed UIA
+  control table first, CDP semantic tree for Chromium/Electron, dual-engine
+  offline OCR (Windows.Media.Ocr fast, RapidOCR thorough) on PrintWindow
+  full-resolution captures, plus a screenshot path for icons, a risk gate before
+  destructive actions, and per-app memory across sessions. Use before any desktop
+  GUI task instead of reading raw snapshot JSON.
+---
+
+# desktop-tree
+
+看一个 Windows 窗口，有四层，一层比一层贵、也一层比一层盲：
+
+| 层 | 命令 | 成本 | 看得到 | 看不到 |
+|---|---|---|---|---|
+| 结构 UIA | `look.ps1` | 1–6 KB 文本 | 控件、角色、状态、可执行动作 | 自绘窗口、无名元素、图标含义 |
+| 语义 CDP | `cdp.ps1` | 一次 WebSocket | Chromium 的 DOM 级语义 + 精确坐标 + 无焦点点击 | 非 Chromium、纯 canvas |
+| 文字 OCR | `see.ps1` | 2.4 s（系统）/ 7 s（Rapid） | 任何画出来的字 + 坐标 | 图标、开关状态 |
+| 自己看 | `shot.ps1` + Read | 一张图 | 图标、布局、视觉状态 | 精确到像素的控件边界 |
+
+`look.ps1` 已把前三条串成阶梯：UIA → CDP（有调试端口时）→ OCR → 放弃并报告。
+**动作由 `agent-desktop` 或 `cdp.ps1` 执行，这里只换观察方式。**
+
+## 何时用
+
+任何要看 Windows 窗口、找控件、点按钮、填输入框的任务，第一跳都走这里：
+
+```powershell
+$s = "$env:USERPROFILE\Doubao\skills\desktop-tree-HolyMelody\scripts"
+pwsh -NoProfile -File "$s\look.ps1" -App 'notepad.exe'
+```
+
+不需要看窗口时（只读文件、跑命令、写代码）不要加载。
+
+## 主命令：look.ps1
+
+```powershell
+# 整窗（UIA 优先，自动唤醒 Chromium）
+pwsh -NoProfile -File "$s\look.ps1" -App 'notepad.exe'
+pwsh -NoProfile -File "$s\look.ps1" -Window 'w-39193392'      # 同名窗口多个时用 w-id
+
+# 找某个词：UIA 有就出控件，没有就试 CDP，再没有就 OCR 找坐标
+pwsh -NoProfile -File "$s\look.ps1" -App 'BaiduNetdiskUnite.exe' -Match '上传'
+
+# 明确知道调试端口时直连 CDP（比 OCR 快且给真语义）
+pwsh -NoProfile -File "$s\look.ps1" -App 'Doubao.exe' -Match '置顶' -CdpPort 9222
+
+# 强制只看视觉层 / 两层都要 / 禁用 CDP
+pwsh -NoProfile -File "$s\look.ps1" -Window 'w-124715320' -Vision
+pwsh -NoProfile -File "$s\look.ps1" -App 'xxx.exe' -Both -NoCdp
+```
+
+输出每行一个控件：`ref  角色  "名称"  = "值"  #automation_id  [状态]  可用动作`
+
+- `ref` 形如 `e4`，动作时拼成 **完整 ref** `'@<snap>:e4'`，snap 在表头。
+- `[off]` disabled，`[offs]` 窗口外，`[pop]` 会弹子窗口，`[sel]` 已选中。
+- 缩写：`click` `set`(=set-value) `exp/col`(展开/折叠) `sel` `scr` `tog`。
+- `#automation_id` 跨快照稳定，写进 notes 比 ref 耐久。
+- `~ 唤醒 3 次: 0 -> 127 refs` = Chromium 懒构建，重试拿到的读数。
+- `!PARTIAL` = 这次没读完，不是空窗口。
+
+## 读不出控件：先分型，别硬试
+
+```powershell
+pwsh -NoProfile -File "$s\probe.ps1" -App <exe>
+```
+
+| 型 | 判据 | 本机样本 | 路线 |
+|---|---|---|---|
+| T1 原生 | refs 十几到几十，有 button/edit | 记事本 17、画图 57 | `look.ps1` 直接取表 |
+| T2 Chromium | 首次 0 或极少，重试变厚 | 百度网盘 0→127、豆包 76–114 | `-Warm 5`；语义差就上 `cdp.ps1` |
+| T3 无树 | 恒 0，只有 window 节点，`complete=true` | Clash of Rust 0 | CDP（若 Electron 且带端口）/ OCR / 自己看图 |
+
+T3 是"应用没实现无障碍"，不是"没读完"。加 `--force-renderer-accessibility` 也无效。
+详见 `references/electron.md`。
+
+## 视觉层：see.ps1
+
+```powershell
+pwsh -NoProfile -File "$s\see.ps1" -Window 'w-124715320'
+pwsh -NoProfile -File "$s\see.ps1" -Window 'w-124715320' -Match '设置'
+pwsh -NoProfile -File "$s\see.ps1" -Window 'w-124715320' -Engine win     # 只要快，容忍漏字
+pwsh -NoProfile -File "$s\see.ps1" -Window 'w-124715320' -Engine rapid   # 只要全，接受 7 秒
+```
+
+输出 `窗口内cx,cy  宽x高  "文字"`，表头写明用了哪个引擎、哪种抓图、花了多少毫秒。
+
+**双引擎，默认 `-Engine auto`**：
+
+| 引擎 | 本机实测（豆包 2240×1354） | 特点 |
+|---|---|---|
+| `Windows.Media.Ocr` | 2.4–2.7 s，101–118 行 | 快、断行规整；偶有整段漏字 |
+| `RapidOCR`（onnx） | 7–8 s，98 行，常驻进程 | 召回强（百度网盘那张图 12/12 关键词全中）；会把字拆碎、偶发错字（`豆包工亻乍`） |
+
+auto 的策略：系统 OCR 先跑；给了 `-Match` 却没命中，或整页不足 8 行，才升级到 RapidOCR。
+命中就停，所以常见情况是 2.4 秒出结果。
+
+**抓图默认走 PrintWindow**（`-Capture pw`），不用 `agent-desktop screenshot`：
+
+```powershell
+pwsh -NoProfile -File "$s\capture.ps1" -Window 'w-348456106' -Out 'C:\temp\a.png' -Json
+```
+
+- 本进程先声明 Per-Monitor-V2 DPI 感知，拿到的是物理像素原图（1.5 倍屏不缩水），字更清楚。
+- `PW_RENDERFULLCONTENT` 对 DWM 合成窗口有效，本机 5 个窗口全部抓到非黑图。
+- 返回 `x,y` 用 DWM 的 frame bounds（不含阴影），坐标与屏幕对齐；豆包窗口比 agent-desktop 的
+  bounds 少 22 px，差值就是阴影。
+- 失败（受保护/文档化窗口）自动退回 `agent-desktop screenshot`，表头 `capture` 字段会写明是哪种。
+
+其他细节：
+
+- 中文被 OCR 插的空格会自动去掉（`开 始 检 测` → `开始检测`），匹配用归一化后的字。
+- 只认字，不认图标。找"头像""齿轮"这种，走 `shot.ps1`。
+- 系统 OCR 的硬边界：宽 40 高 50 以下基本返回空；手写基本不支持；旋转页返回噪声；
+  两栏会行交错；表格丢行列关系；语言包没装不报错而是吐乱码。
+
+### RapidOCR 常驻进程
+
+```powershell
+pwsh -NoProfile -File "$s\ocr_rapid.ps1" -Status      # 看服务在不在
+pwsh -NoProfile -File "$s\ocr_rapid.ps1" -Path a.png  # 第一次调用自动拉起
+pwsh -NoProfile -File "$s\ocr_rapid.ps1" -Path a.png -NoServe   # 一次性，不常驻
+```
+
+- 模型加载 7 s 只付一次，之后每次是纯推理（7–8 s，按文字行数计费，不按像素）。
+- 端口从 8941 起自动找空位，选中的写进 `notes\ocr-port.txt`；python 路径缓存在 `notes\py.txt`。
+- 只认 `engine=rapidocr` 的 `/ping` 应答，避免撞上别的程序占用的端口。
+- 长边超过 1800 会先缩图再识别，坐标自动还原。
+- 重启机器后第一次调用会重新拉起；进程没了先 `-Status` 看，别怀疑脚本坏了。
+
+## Chromium / Electron：cdp.ps1
+
+前提是那个应用**带 `--remote-debugging-port` 启动**，跑起来的进程没法事后开端口。
+
+```powershell
+# 起一个带调试端口的实例（端口无鉴权，只能在本机用，别绑 0.0.0.0）
+agent-desktop launch --cdp 9222 --app chrome.exe
+
+pwsh -NoProfile -File "$s\cdp.ps1" -Port 9222                      # 列节点
+pwsh -NoProfile -File "$s\cdp.ps1" -Port 9222 -Match '保存配置'     # 过滤 + 给坐标
+pwsh -NoProfile -File "$s\cdp.ps1" -Port 9222 -Match '保存配置' -Click
+```
+
+- 读的是 `Accessibility.getFullAXTree`，比 Chromium 懒构建的 UIA 树干净得多，坐标来自
+  `DOM.getBoxModel`，是页面坐标。
+- `-Click` 走 `Input.dispatchMouseEvent`：**不动系统鼠标指针**。本机实测点中测试页按钮、
+  页面标题按预期改变。
+- 但它不是绝对无感：3 次点击中有 1 次观察到目标浏览器窗口被提到前台。需要完全静默时，
+  点完把原前台窗口还原，或对 Electron 改走 UIA `click`。
+- 连不上时的报错是 `CDP_UNREACHABLE`，含义就一句：这个进程不是带调试端口启动的。
+
+## 认图标：shot.ps1 + Read
+
+```powershell
+pwsh -NoProfile -File "$s\shot.ps1" -Window 'w-124715320'
+# 输出 path 与换算公式，然后用 Read 直接看这张 PNG
+```
+
+自己看图比任何 OCR 都强的地方：判断开关是开还是关、哪个是齿轮、弹窗有没有遮住按钮。
+看完把图上坐标按输出里的换算公式折成屏幕坐标。
+
+## 动作
+
+```powershell
+agent-desktop click '@s8f3k2p9:e12' --wait-for 'role:text'
+agent-desktop set-value '@s8vctaek6ms03:e1' '要写的字'
+agent-desktop type '@s8vctaek6ms03:e1' '追加在光标后'
+agent-desktop get '@s8vctaek6ms03:e1' --property value
+```
+
+顺序固定：**改前先取表 → 动作 → 独立复读**。命令返回 ok 不等于成功：
+
+- `delivered_verified` 只证明控件值变了，不证明应用已保存/提交。
+- 点按钮要看 `effect`：`observed` 才算看到变化。
+- 连续操作同一窗口时，每次 dump 都会生成新 snap，旧 ref 会 `STALE_REF`，重新取表。
+- 实测：对完全在后台的窗口点 UIA 控件，前台窗口不变，动作照样生效——这是本 skill 的主力路径。
+
+坐标点击（只在 UIA 与 CDP 都无效、且用户明确同意时）：
+
+```powershell
+agent-desktop mouse-click --xy "absX,absY" --headed
+```
+
+- 坐标值必须加引号，否则 PowerShell 把 `900,600` 解析成两个参数。
+- 本机 1.4.0 上 `--xy` 必须配 `--headed`（会真的移动鼠标）；`--window-xy` 这个参数
+  文档里有、二进制里没有，别用。
+- 先用 `shot.ps1` 或 `see.ps1` 拿到坐标，再让用户确认一次方向对不对。
+
+## 动手前的闸门：guard.ps1
+
+```powershell
+pwsh -NoProfile -File "$s\guard.ps1" -Text '删除 D:\Wu\old 目录' -Json
+pwsh -NoProfile -File "$s\guard.ps1" -Text '覆盖 config.json' -BackupPath 'D:\Wu\config.json'
+```
+
+三档：`ALLOW` / `WARN` / `BLOCK`（BLOCK 时退出码 1）。命中删除、支付、转账、发送、覆盖、
+卸载这类词就是 BLOCK，规矩是：先不动手 → 把对象写给用户 → 文件先备份成
+`<原名>.bak_yyyyMMdd_HHmmss` → 只做一次 → 回读校验 → 失败不重试第二次写操作。
+
+## 记忆：recall.ps1
+
+```powershell
+pwsh -NoProfile -File "$s\recall.ps1" -App notepad --Show
+pwsh -NoProfile -File "$s\recall.ps1" -App notepad -Add '文本区=#15，set-value 可直接写'
+pwsh -NoProfile -File "$s\recall.ps1" -App clash -Add '设置入口：OCR 在 94,834，属 T3'
+```
+
+notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用。值得记的只有三类：
+某按钮的 `automation_id`、某窗口属于哪一型、某个 OCR 坐标。
+
+## 参数速查
+
+`look.ps1`：
+
+- `-App <exe>` / `-Window <w-id>`：选目标
+- `-Match <词>`：只出匹配项（命中名字/角色/id/值），带祖先路径面包屑
+- `-Max N`（默认 60）、`-Warm N`（默认 3，Chromium 必用）
+- `-CdpPort N`：直连指定调试端口；不给就探 9222–9225
+- `-NoCdp`：跳过 CDP 层
+- `-Vision` / `-Both`：强制视觉层 / 两层都要
+
+`see.ps1`：
+
+- `-Engine auto|win|rapid`（默认 auto）
+- `-Capture pw|ad|auto`（默认 pw）
+- `-MaxSide N`（默认 1800，RapidOCR 缩图阈值）
+- `-Top N`、`-Match`、`-Json`、`-Lang`、`-KeepPng`、`-ShotRetry`
+
+`capture.ps1`：`-Window w-xxx` / `-Hwnd n` / `-Out <png>` / `-Json`
+
+`cdp.ps1`：`-Port N` / `-Match` / `-Click` / `-Max` / `-Json`
+
+`dump.ps1`：`-App` / `-Window` / `-Max` / `-Warm` / `-Filter` / `-Fold` / `-Root` / `-Windows` / `-Json` / `-NoActions`
+
+## 注意
+
+- ref 只在自己那次快照里有效，跨调用必 `STALE_REF`，重新 dump 而不是重试。
+- 默认 headless。`--headed` 只在用户明确要求真实鼠标/前台操作时加，不用于绕过失败。
+- 截图与 OCR 结果含屏幕内容，按敏感数据处理，临时 PNG 用完即删（`see.ps1` 默认删）。
+- 折叠只吃"无 ref 的空壳容器"，有 ref 的一律展示，宁可截断也不隐瞒。
+- 别把 UIA 读不到当成"窗口是空的"。薄树 / 超时 / 部分读数都不是空。
+- 隐藏桌面（`CreateDesktop`）在本机不可用：计划任务起的干净进程也返回 87，
+  与 agent 沙箱无关；这条别反复试。要物理隔离只能用独立虚拟机。
+- 客户端版 Windows 只有一个交互会话额度，所以"无人值守（独占会话）"做不到；
+  能做到的是"后台语义操作"，也就是本 skill 的 L0 路径。
+
+## 参考文档
+
+- `references/electron.md` — Chromium / Electron 三型分型、实测读数、三种解法与出处
+- `references/sources.md` — UFO²、OmniParser、Windows-Use、Computer Use 等方案拆解，
+  每一家取了什么、丢了什么、为什么

@@ -1,0 +1,96 @@
+# desktop-tree-HolyMelody
+
+让 AI 在不抢鼠标、不切窗口的前提下看清 Windows 桌面，找到控件，并把动作落下去。
+
+这不是一个「让模型看截图然后猜坐标」的方案。它先走系统语义接口，只有在语义接口真的给不出答案时才降级到视觉，所有推理留给你自己的 agent，**不消耗任何模型 API**。
+
+## 四层观察，一层比一层贵
+
+| 层 | 命令 | 成本 | 拿得到 | 拿不到 |
+|---|---|---|---|---|
+| 结构 UIA | `look.ps1` | 1–6 KB 文本 | 控件、角色、状态、可执行动作 | 自绘窗口、无名元素、图标含义 |
+| 语义 CDP | `cdp.ps1` | 一次 WebSocket | Chromium 的 DOM 级语义 + 精确坐标 + 无焦点点击 | 非 Chromium、纯 canvas |
+| 文字 OCR | `see.ps1` | 2.4 s / 7 s | 画面上任何文字 + 坐标 | 图标、开关状态 |
+| 自己看 | `shot.ps1` + 读图 | 一张图 | 图标、布局、视觉状态 | 像素级控件边界 |
+
+`look.ps1` 按 UIA → CDP → OCR 的顺序自动降级，命中即停。
+
+## 实测读数
+
+同一台机器（Windows 10 22H2、150% 缩放、agent-desktop 1.4.0）：
+
+| 项目 | 读数 |
+|---|---|
+| 记事本 UIA | 17 refs，5 次一致 |
+| 百度网盘 UIA | 0 → 127（Chromium 懒构建，重试即解法） |
+| 豆包 UIA | 76–114 波动 |
+| Clash（egui）UIA | 恒 0，只能视觉 |
+| 系统 OCR（2240×1354） | 2.4–2.7 s，101–118 行 |
+| RapidOCR 常驻热 | 7–8 s，98 行 |
+| PrintWindow 抓图 | 5/5 窗口拿到非黑图，物理像素原图 |
+| 后台 UIA 点击 | 命中，前台窗口不变 |
+| CDP 点击 | 命中，不动系统鼠标指针；3 次里 1 次会把目标窗口提到前台 |
+
+## 依赖
+
+- `agent-desktop` 1.4+（提供 UIA 快照与动作）
+- PowerShell 7（`pwsh`）；`ocr.ps1` 需要 Windows PowerShell 5.1 跑 WinRT
+- node 22+：只有 CDP 层需要（用内置 WebSocket，不装 npm 包）
+- python + `rapidocr_onnxruntime`：只有 RapidOCR 升级层需要；找不到就自动只用系统 OCR
+
+## 快速开始
+
+```powershell
+$s = "$env:USERPROFILE\Doubao\skills\desktop-tree-HolyMelody\scripts"
+
+# 看一眼这个窗口有什么
+pwsh -NoProfile -File "$s\look.ps1" -App 'notepad.exe'
+
+# 找某个词，UIA 没有就自动走 CDP / OCR
+pwsh -NoProfile -File "$s\look.ps1" -App 'Doubao.exe' -Match '置顶'
+
+# 只看视觉层，物理像素抓图 + 系统 OCR
+pwsh -NoProfile -File "$s\see.ps1" -Window 'w-348456106' -Match '新工作任务'
+
+# 分型：原生 / Chromium / 无树
+pwsh -NoProfile -File "$s\probe.ps1" -App 'clash-desktop-ui.exe'
+
+# 动手前过闸门
+pwsh -NoProfile -File "$s\guard.ps1" -Text '删除某个目录'
+```
+
+## 目录
+
+```
+SKILL.md              技能说明：分型表、参数速查、边界
+scripts\
+  look.ps1            四级阶梯入口
+  dump.ps1            UIA 控件表压缩（带 ref）
+  probe.ps1           窗口分型探针
+  see.ps1             视觉层（抓图 + OCR）
+  capture.ps1         PrintWindow 物理像素抓图
+  ocr.ps1             Windows.Media.Ocr 入口（PS 5.1）
+  ocr_rapid.ps1       RapidOCR 入口（自动拉起常驻服务）
+  ocr_rapid.py        RapidOCR 一次性 / HTTP 服务
+  cdp.ps1             CDP 语义树与无焦点点击
+  cdp-tree.mjs        CDP 协议实现（node 22）
+  shot.ps1            截图给自己看
+  recall.ps1          跨会话记忆
+  guard.ps1           风险闸门
+references\
+  electron.md         Chromium / Electron 三型分型与三种解法
+  sources.md          UFO²、OmniParser、Windows-Use 等方案拆解
+notes\                每台机器的本地状态（端口号、python 路径）
+```
+
+## 边界，说清楚
+
+- **隐藏桌面不可用**：`CreateDesktop` 在本机哪怕是计划任务起的干净进程也返回 87，与 agent 沙箱无关。
+- **客户端版 Windows 只有一个交互会话额度**，所以"无人值守（独占会话）"做不到；能做的是"后台语义操作"。
+- **CDP 只能连带着 `--remote-debugging-port` 启动的进程**，已在跑的 Electron 应用事后开不了端口；端口无鉴权，只绑回环。
+- **ref 只在本次快照有效**，跨调用会 `STALE_REF`，重新取表而不是重试。
+- 截图与 OCR 结果含屏幕内容，按敏感数据处理，临时文件默认即用即删。
+
+## 出处
+
+`references\electron.md` 与 `references\sources.md` 里逐条标了文档出处与可复现命令。凡称"实测"的读数都能用同目录脚本重跑。
