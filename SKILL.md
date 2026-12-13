@@ -567,6 +567,8 @@ frame→client 的 offset 用 `GetWindowRect`/`ClientToScreen` 现场算（豆�
 
     pwsh -NoProfile -File "$env:USERPROFILE\Doubao\skills\desktop-tree-HolyMelody\bench\product_baseline.ps1"
 
-脚本会创建唯一临时目录并写入每项任务报告和 baseline-summary.json。指定 -Base 时目录必须尚不存在。成功标准是 files、ui、recover 报告各自全步通过，negative 报告为 0/1、p_hat=0、LOCATE_NOT_FOUND、尝试 3 次。命令返回码不作为任务成功证据，脚本会读回 JSON 状态。测量串行执行，CPU 取每项开始前的三个样本；doctor 结果只采信 pwsh 7。
+脚本会创建唯一临时目录并写入每项任务报告和 baseline-summary.json。指定 -Base 时目录必须尚不存在。正向 files、ui、recover、rebuild、mcp、decision 项须按各自状态判据通过。原始 negative 必须为 0/1、p_hat=0、LOCATE_NOT_FOUND、尝试 3 次。其他负例必须明确失败，预算用尽时超时动作与跳过步骤都计入分母。命令返回码不作为动作成功证据，脚本会复读状态 JSON 与靶窗日志。测量串行，每项采三次 CPU。doctor 结果只采信 pwsh 7。
+
+MCP 适配器位于 mcp\desktop_tree_mcp.ps1。它只接受有验证判据的有界任务，禁止 exec 和动作重试，并提供只读窗口树检查。MCP Host 需要在有副作用的调用前征得用户确认。线协议自测不能替代真实 Host 或模型互操作测试，参阅 mcp\README.md。
 
 当前边界与成熟度验收路线见 docs\产品验收路线.md。

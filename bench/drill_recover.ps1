@@ -1,4 +1,4 @@
-<#
+﻿<#
   drill_recover.ps1 — 恢复轴：任务跑到一半被人动过窗口，还能不能在 30 s 内续上。
 
   为什么单开一条靶子：§3 的代价模型里有一项"恢复项"，到第十七版为止只定性没测过。
@@ -15,7 +15,7 @@ param([string]$Base = 'E:\target-drive')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
 $drive = Join-Path $root 'scripts\drive.ps1'
-$taskPath = Join-Path $env:TEMP 'drive-task-recover.json'
+$taskPath = Join-Path $Base 'drive-task-recover.json'
 if (-not (Test-Path $Base)) { New-Item -ItemType Directory -Path $Base -Force | Out-Null }
 
 $log = Join-Path $Base ('recover-' + (Get-Date -Format 'HHmmss') + '.log')
@@ -40,13 +40,13 @@ $task = [ordered]@{
     [ordered]@{ id = 's2-B-on'; op = 'invoke'; window = $wid; name = '选项B'; settleMs = 350
       verify = [ordered]@{ logContains = [ordered]@{ path = $log; text = '选项B=True' } }; retry = 2 },
     [ordered]@{ id = 's3-minimize'; op = 'exec'; cmd = "pwsh -NoProfile -File `"$ws`" -WindowId $wid -State minimize"
-      verify = [ordered]@{ fileExists = $ws }; retry = 0 },
+      verify = [ordered]@{ windowState = [ordered]@{ window=$wid; equals='minimized' } }; retry = 0 },
     [ordered]@{ id = 's4-C-on'; op = 'invoke'; window = $wid; name = '选项C'; settleMs = 350
       verify = [ordered]@{ logContains = [ordered]@{ path = $log; text = '选项C=True' } }; retry = 2 },
     [ordered]@{ id = 's5-A-off'; op = 'invoke'; window = $wid; name = '选项A'; settleMs = 350
       verify = [ordered]@{ logContains = [ordered]@{ path = $log; text = '选项A=False' } }; retry = 2 },
     [ordered]@{ id = 's6-restore'; op = 'exec'; cmd = "pwsh -NoProfile -File `"$ws`" -WindowId $wid -State restore"
-      verify = [ordered]@{ fileExists = $ws }; retry = 0 },
+      verify = [ordered]@{ windowState = [ordered]@{ window=$wid; equals='restored' } }; retry = 0 },
     [ordered]@{ id = 's7-B-off'; op = 'invoke'; window = $wid; name = '选项B'; settleMs = 350
       verify = [ordered]@{ logContains = [ordered]@{ path = $log; text = '选项B=False' } }; retry = 2 },
     [ordered]@{ id = 's8-C-off'; op = 'invoke'; window = $wid; name = '选项C'; settleMs = 350

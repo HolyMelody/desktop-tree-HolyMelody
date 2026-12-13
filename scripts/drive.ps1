@@ -53,7 +53,9 @@ function Send-Hand($req) {
     $sw.AutoFlush = $true
     $sw.WriteLine(($req | ConvertTo-Json -Depth 6 -Compress))
     $sr = New-Object System.IO.StreamReader($pc, [System.Text.Encoding]::UTF8)
-    $line = $sr.ReadLine()
+  $pending = $sr.ReadLineAsync()
+  if (-not $pending.Wait(5000)) { throw 'HAND_REPLY_TIMEOUT' }
+  $line = $pending.GetAwaiter().GetResult()
     if (-not $line) { return [pscustomobject]@{ ok = $false; code = 'EMPTY_REPLY' } }
     return ($line | ConvertFrom-Json)
   } finally {
@@ -86,6 +88,18 @@ function Stop-Server {
 # 每个判据只读"可观测的状态"，不读任何动作的返回值。
 function Test-Verify($spec, $step) {
   if (-not $spec) { return [pscustomobject]@{ ok = $true; why = '无判据（不推荐）' } }
+
+  if ($spec.PSObject.Properties.Name -contains 'windowState') {
+    $s = $spec.windowState
+    if (-not ('DriveState.Native' -as [type])) {
+      Add-Type -Namespace DriveState -Name Native -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindow(System.IntPtr h); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr h); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsZoomed(System.IntPtr h);'
+    }
+    $handle = [IntPtr][int64]($s.window -replace '^w-', '')
+    if (-not [DriveState.Native]::IsWindow($handle)) { return [pscustomobject]@{ok=$false;why='窗口不存在'} }
+    if ($s.equals -notin @('minimized','restored','maximized')) { throw 'windowState.equals 必须是 minimized/restored/maximized' }
+    $actual = if ([DriveState.Native]::IsIconic($handle)) { 'minimized' } elseif ([DriveState.Native]::IsZoomed($handle)) { 'maximized' } else { 'restored' }
+    return [pscustomobject]@{ok=($actual -eq $s.equals);why="窗口状态=$actual，期望=$($s.equals)"}
+  }
 
   if ($spec.PSObject.Properties.Name -contains 'exists') {
     $s = $spec.exists
@@ -123,14 +137,15 @@ function Test-Verify($spec, $step) {
 
   if ($spec.PSObject.Properties.Name -contains 'fileExists') {
     $f = $spec.fileExists
-    if (Test-Path -LiteralPath $f) { return [pscustomobject]@{ ok = $true; why = '文件在' } }
+    if (Test-Path -LiteralPath $f -PathType Leaf) { return [pscustomobject]@{ ok = $true; why = '文件在' } }
     return [pscustomobject]@{ ok = $false; why = '文件不在' }
   }
 
   if ($spec.PSObject.Properties.Name -contains 'fileCount') {
     $s = $spec.fileCount
+    if (-not (Test-Path -LiteralPath $s.dir -PathType Container)) { return [pscustomobject]@{ok=$false;why='目录不存在'} }
     $pat = if ($s.pattern) { $s.pattern } else { '*' }
-    $n = @(Get-ChildItem -LiteralPath $s.dir -Filter $pat -File -Recurse -ErrorAction SilentlyContinue).Count
+    $n = @(Get-ChildItem -LiteralPath $s.dir -Filter $pat -File -Recurse -ErrorAction Stop).Count
     if ($null -ne $s.equals -and $n -eq [int]$s.equals) { return [pscustomobject]@{ ok = $true; why = "文件数 $n" } }
     if ($null -ne $s.min -and $n -ge [int]$s.min) { return [pscustomobject]@{ ok = $true; why = "文件数 $n ≥ $($s.min)" } }
     return [pscustomobject]@{ ok = $false; why = "文件数 $n 不符合（$($s.equals)/$($s.min)）" }
@@ -139,7 +154,11 @@ function Test-Verify($spec, $step) {
   if ($spec.PSObject.Properties.Name -contains 'logContains') {
     $s = $spec.logContains
     if (-not (Test-Path -LiteralPath $s.path)) { return [pscustomobject]@{ ok = $false; why = '日志不存在' } }
-    $tail = Get-Content -LiteralPath $s.path -Tail 30 -Encoding UTF8
+    $allLines = @(Get-Content -LiteralPath $s.path -Encoding UTF8)
+    $offset = $script:logOffsets[[string]$s.path]
+    $currentLength = (Get-Item -LiteralPath $s.path).Length
+    if ($allLines.Count -lt $offset.lineCount -or $currentLength -lt $offset.length) { return [pscustomobject]@{ok=$false;why='日志截断，无法确认新事件'} }
+    $tail = @($allLines | Select-Object -Skip $offset.lineCount)
     $hit = @($tail | Where-Object { $_ -like "*$($s.text)*" })
     if ($hit.Count -ge [int]($s.minCount ?? 1)) { return [pscustomobject]@{ ok = $true; why = "日志命中 $($hit.Count) 行" } }
     return [pscustomobject]@{ ok = $false; why = "日志未命中 '$($s.text)'" }
@@ -224,11 +243,11 @@ function Get-ChannelDesc($ch) {
 }
 
 function Get-FailCode([string]$why) {
+  if ($why -match '超出总预算') { return 'BUDGET_EXCEEDED' }
   if ($why -match '^动作失败：(.+)$') { return $Matches[1] }
   if ($why -match '^动作异常：hand 服务不可用') { return 'HAND_UNAVAILABLE' }
   if ($why -match '^动作异常：') { return 'ACTION_ERROR' }
   if ($why -match '^判据未过') { return 'VERIFY_FAIL' }
-  if ($why -match '超出总预算') { return 'BUDGET_EXCEEDED' }
   return 'UNKNOWN'
 }
 
@@ -279,7 +298,24 @@ function Get-FailureContract($Step, $Channels, $Attempts, [string]$Why) {
 # ---------------------------------------------------------------- 主循环
 if (-not (Test-Path -LiteralPath $Task)) { throw "找不到任务文件：$Task" }
 $job = Get-Content -LiteralPath $Task -Raw -Encoding UTF8 | ConvertFrom-Json
+if (@($job.steps).Count -eq 0) { throw '任务必须包含步骤' }
+$ids = @{}
+foreach ($step in $job.steps) {
+  if (-not $step.id -or $ids.ContainsKey([string]$step.id)) { throw '步骤 id 缺失或重复' }
+  $ids[[string]$step.id] = $true
+  $variants = @($step)
+  foreach ($variant in @($step.via)) { if ($variant) { $variants += $variant } }
+  foreach ($variant in $variants) {
+    $verification = if ($variant.verify) { $variant.verify } else { $step.verify }
+    if (-not $verification -or @($verification.PSObject.Properties).Count -ne 1) { throw '每个通道必须恰有一个判据，禁止静默忽略判据' }
+    $knownVerifies = @('exists','gone','value','nodes','fileExists','fileCount','logContains','windowState')
+    $verificationName = @($verification.PSObject.Properties | ForEach-Object { $_.Name })[0]
+    if ($verificationName -notin $knownVerifies) { throw "任务含未知判据：$verificationName" }
+  }
+  if ($null -ne $step.retry -and ($step.retry -lt 0 -or $step.retry -gt 10)) { throw 'retry 必须在 0 到 10 之间' }
+}
 $budget = if ($job.budgetMs) { [int]$job.budgetMs } else { 300000 }
+if ($budget -lt 1) { throw 'budgetMs 必须为正数' }
 
 $serverOk = Ensure-Server
 $t0 = [Diagnostics.Stopwatch]::StartNew()
@@ -315,16 +351,29 @@ try {
     $stepOk = $false
     $winVia = $null
     $swStep = [Diagnostics.Stopwatch]::StartNew()
+    $script:logOffsets = @{}
+    foreach ($channel in $channels) {
+      if ($channel.verify.logContains) {
+        $path = [string]$channel.verify.logContains.path
+        if (Test-Path -LiteralPath $path -PathType Leaf) { $script:logOffsets[$path] = @{lineCount=@(Get-Content -LiteralPath $path -Encoding UTF8).Count;length=(Get-Item -LiteralPath $path).Length} } else { $script:logOffsets[$path] = @{lineCount=0;length=0} }
+      }
+    }
+    $uncertainMutation = $false
 
     $ci = 0
     foreach ($ch in $channels) {
       $ci++
-      if ($stepOk) { break }
+      if ($stepOk -or $uncertainMutation) { break }
       for ($a = 1; $a -le ($retry + 1); $a++) {
         if ($stepOk) { break }
+        if ($t0.ElapsedMilliseconds -gt $budget) {
+          $attempts += [pscustomobject]@{via=$ci;op=$ch.op;attempt=$a;actOk=$false;ok=$false;ms=0;why='超出总预算，停止重试';rawError=$null}
+          break
+        }
         $swA = [Diagnostics.Stopwatch]::StartNew()
         $why = ''
         $actOk = $false
+        $r = $null
         try {
           if (-not $serverOk -and $ch.op -notin @('exec', 'wait')) { throw 'hand 服务不可用' }
           $r = Invoke-Action $ch
@@ -335,7 +384,9 @@ try {
           $rawError = $null
         }
 
-        if ($actOk) {
+        $confirmedNotDelivered = -not $actOk -and $ch.op -in @('invoke','setvalue','click') -and $r -and $r.code -eq 'LOCATE_NOT_FOUND'
+        $mustVerifyState = $actOk -or ($ch.op -in @('invoke','setvalue','click','exec') -and -not $confirmedNotDelivered)
+        if ($mustVerifyState) {
           # 自适应 settle：固定 sleep 是按"最坏情况的 UI 更新延迟"付费（实测占任务每步的 6 成）。
           # 改为先给 60 ms 最小反应窗，然后轮询判据（80 ms 间隔），判据一过立刻走，settleMs 只当上限。
           # 无判据的步骤保留原语义：settleMs（默认 250）是唯一节奏，轮询无从谈起。
@@ -361,16 +412,26 @@ try {
         $swA.Stop()
         $attempts += [pscustomobject]@{ via = $ci; op = $ch.op; attempt = $a; actOk = $actOk; ok = $stepOk; ms = [int]$swA.ElapsedMilliseconds; why = $why; rawError = $rawError }
         if ($stepOk) { break }
+        if ($ch.op -in @('invoke','setvalue','click','exec') -and -not $confirmedNotDelivered) {
+          $uncertainMutation = $true
+          break
+        }
         Start-Sleep -Milliseconds (200 * $a)
       }
     }
 
     $swStep.Stop()
+    $verifiedAfterDeadline = $stepOk -and ($t0.ElapsedMilliseconds -gt $budget)
+    if ($verifiedAfterDeadline) {
+      $stepOk = $false
+      $lastAttempt = $attempts | Select-Object -Last 1
+      if ($lastAttempt) { $lastAttempt.why = '超出总预算，动作状态已核实但任务超时'; $lastAttempt | Add-Member -NotePropertyName verifiedAfterDeadline -NotePropertyValue $true }
+    }
     if ($stepOk) { $passed++ }
     $rows += [pscustomobject]@{
       id = $step.id; op = $step.op; ok = $stepOk; attempts = $attempts.Count
       via = $winVia; channels = $channels.Count
-      ms = [int]$swStep.ElapsedMilliseconds; why = ($attempts | Select-Object -Last 1).why
+      ms = [int]$swStep.ElapsedMilliseconds; why = ($attempts | Select-Object -Last 1).why; verifiedAfterDeadline=$verifiedAfterDeadline
       detail = $attempts
     }
     if (-not $stepOk) {
@@ -385,9 +446,11 @@ try {
 $report = [pscustomobject]@{
   task        = $job.name
   server      = $(if ($serverOk) { 'ready' } else { 'unavailable' })
-  steps       = $done
+  steps       = @($job.steps).Count
+  attemptedSteps = $done
+  skippedSteps = @($job.steps).Count - $done
   passed      = $passed
-  p_hat       = $(if ($done -gt 0) { [Math]::Round($passed / $done, 4) } else { 0 })
+  p_hat       = $(if (@($job.steps).Count -gt 0) { [Math]::Round($passed / @($job.steps).Count, 4) } else { 0 })
   totalMs     = [int]$t0.ElapsedMilliseconds
   budgetMs    = $budget
   msPerStep   = $(if ($done -gt 0) { [int]($t0.ElapsedMilliseconds / $done) } else { 0 })

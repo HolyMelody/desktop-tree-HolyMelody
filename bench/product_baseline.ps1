@@ -13,21 +13,35 @@ function Get-CpuSamples([int]$Count = 3) {
   catch { return @() }
 }
 $records = [Collections.Generic.List[object]]::new()
-foreach ($mode in @('files', 'ui', 'recover')) {
+foreach ($mode in @('files', 'ui', 'recover', 'rebuild', 'mcp', 'decision')) {
   $cpuBefore = @(Get-CpuSamples)
   $sw = [Diagnostics.Stopwatch]::StartNew()
   if ($mode -eq 'recover') {
     & pwsh -NoProfile -File (Join-Path $root 'bench/drill_recover.ps1') -Base $Base
+  } elseif ($mode -eq 'rebuild') {
+    & pwsh -NoProfile -File (Join-Path $root 'bench/drill_rebuild.ps1') -Base $Base
+  } elseif ($mode -eq 'mcp') {
+    & pwsh -NoProfile -File (Join-Path $root 'bench/mcp_smoke.ps1') -Base $Base
+  } elseif ($mode -eq 'decision') {
+    & pwsh -NoProfile -File (Join-Path $root 'bench/decision_smoke.ps1') -Base $Base
   } else {
     & pwsh -NoProfile -File (Join-Path $root 'bench/drill_drive.ps1') -Mode $mode -Base $Base
   }
   $exitCode = $LASTEXITCODE
   $sw.Stop()
-  $reportPath = Join-Path $Base ("report-$mode.json")
+  $reportPath = switch ($mode) { 'mcp' {Join-Path $Base 'mcp-smoke.json'} 'decision' {Join-Path $Base 'decision-smoke.json'} default {Join-Path $Base ("report-$mode.json")} }
   if ($exitCode -ne 0 -or -not (Test-Path -LiteralPath $reportPath)) { throw "$mode 基线执行失败，exit=$exitCode" }
   $state = Get-Content -LiteralPath $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
-  if ($state.steps -lt 1 -or $state.passed -ne $state.steps -or $state.p_hat -ne 1.0 -or $state.failures.Count -ne 0) { throw "$mode 基线判据失败：$($state.passed)/$($state.steps), p_hat=$($state.p_hat)" }
-  $records.Add([pscustomobject]@{ mode=$mode; outcome='positive'; steps=$state.steps; passed=$state.passed; p_hat=$state.p_hat; taskMs=$state.totalMs; wallMs=$sw.ElapsedMilliseconds; cpuBeforePercent=$cpuBefore; report=$reportPath })
+  if ($mode -eq 'mcp') {
+    if ($state.positive -ne '3/3 independently verified' -or $state.mcpToolEvents -ne 6 -or $state.lostReplyReadback.attempts -ne 1) { throw 'MCP smoke 独立读回失败' }
+    $records.Add([pscustomobject]@{mode=$mode;outcome='positive_lost_reply_and_unsafe_rejection';steps=3;passed=3;p_hat=1.0;taskMs=$null;wallMs=$sw.ElapsedMilliseconds;cpuBeforePercent=$cpuBefore;report=$reportPath})
+  } elseif ($mode -eq 'decision') {
+    if ($state.fixtures -ne 4 -or $state.modelEscalationRecommendations -ne 2 -or -not $state.unknownCodeRejected -or $state.modelWasCalled) { throw 'decision routing smoke readback failed' }
+    $records.Add([pscustomobject]@{mode=$mode;outcome='4 policy fixtures, 2 model recommendations, unknown code rejected, no API call';steps=4;passed=4;p_hat=1.0;taskMs=$null;wallMs=$sw.ElapsedMilliseconds;cpuBeforePercent=$cpuBefore;report=$reportPath})
+  } else {
+    if ($state.steps -lt 1 -or $state.passed -ne $state.steps -or $state.p_hat -ne 1.0 -or $state.failures.Count -ne 0) { throw "$mode 基线判据失败：$($state.passed)/$($state.steps), p_hat=$($state.p_hat)" }
+    $records.Add([pscustomobject]@{ mode=$mode; outcome='positive'; steps=$state.steps; passed=$state.passed; p_hat=$state.p_hat; taskMs=$state.totalMs; wallMs=$sw.ElapsedMilliseconds; cpuBeforePercent=$cpuBefore; report=$reportPath })
+  }
 }
 $cpuBefore = @(Get-CpuSamples)
 $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -37,13 +51,23 @@ $sw.Stop()
 $negativePath = Join-Path $Base 'report-neg.json'
 if ($exitCode -ne 0 -or -not (Test-Path -LiteralPath $negativePath)) { throw "负向对照执行失败，exit=$exitCode" }
 $negative = Get-Content -LiteralPath $negativePath -Raw -Encoding UTF8 | ConvertFrom-Json
+$negativeMeasurements=Get-Content -LiteralPath (Join-Path $Base 'negative-suite-summary.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$mainNegativeMeasurement=$negativeMeasurements.measurements|Where-Object label -eq 'negative'|Select-Object -First 1
 $negativeFailure = @($negative.failures | Where-Object { $_.id -eq 'n1-ghost' })
 if ($negative.steps -ne 1 -or $negative.passed -ne 0 -or $negative.p_hat -ne 0.0 -or $negativeFailure.Count -ne 1 -or $negativeFailure[0].failure.code -ne 'LOCATE_NOT_FOUND' -or $negativeFailure[0].failure.evidence.attempts -ne 3) { throw '负向对照读回判据不符' }
-$records.Add([pscustomobject]@{ mode='negative'; outcome='expected_failure'; steps=$negative.steps; passed=$negative.passed; p_hat=$negative.p_hat; taskMs=$negative.totalMs; wallMs=$sw.ElapsedMilliseconds; cpuBeforePercent=$cpuBefore; failureCode=$negativeFailure[0].failure.code; attempts=$negativeFailure[0].failure.evidence.attempts; report=$negativePath })
-$summary = [ordered]@{ schemaVersion=1; timestamp=(Get-Date).ToString('o'); powershell=$PSVersionTable.PSVersion.ToString(); computer=$env:COMPUTERNAME; base=$Base; serial=$true; cpuCounter=$counterPath; runs=@($records); allCriteriaPassed=$true }
+$records.Add([pscustomobject]@{ mode='negative'; outcome='expected_failure'; steps=$negative.steps; passed=$negative.passed; p_hat=$negative.p_hat; taskMs=$negative.totalMs; wallMs=$sw.ElapsedMilliseconds; cpuBeforePercent=$mainNegativeMeasurement.cpuBeforePercent; failureCode=$negativeFailure[0].failure.code; attempts=$negativeFailure[0].failure.evidence.attempts; report=$negativePath })
+foreach ($case in @('state-neg','missing-directory','directory-as-file','stale-log','budget')) {
+  $path = Join-Path $Base ("report-$case.json")
+  $result = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+  $expected = if ($case -eq 'budget') { 'BUDGET_EXCEEDED' } else { 'VERIFY_FAIL' }
+  $measurement=$negativeMeasurements.measurements|Where-Object label -eq $case|Select-Object -First 1
+  if (($case -eq 'budget' -and ($result.failures.Count -ne 2 -or $result.passed -ne 0 -or $result.p_hat -ne 0 -or -not $result.rows[0].verifiedAfterDeadline)) -or ($case -ne 'budget' -and ($result.failures.Count -ne 1 -or $result.failures[0].failure.code -ne $expected -or $result.p_hat -ge 1))) { throw "附加负向读回不符 $case" }
+  $records.Add([pscustomobject]@{mode=$case;outcome='expected_failure';steps=$result.steps;passed=$result.passed;p_hat=$result.p_hat;taskMs=$result.totalMs;wallMs=$measurement.wallMs;cpuBeforePercent=$measurement.cpuBeforePercent;report=$path;failureCode=$expected})
+}
+$summary = [ordered]@{ schemaVersion=2; timestamp=(Get-Date).ToString('o'); powershell=$PSVersionTable.PSVersion.ToString(); computer=$env:COMPUTERNAME; base=$Base; serial=$true; cpuCounter=$counterPath; runs=@($records); allCriteriaPassed=$true }
 $summaryPath = Join-Path $Base 'baseline-summary.json'
 $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
 $readback = Get-Content -LiteralPath $summaryPath -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($readback.runs.Count -ne 4 -or -not $readback.allCriteriaPassed) { throw '汇总文件复读判据不符' }
+if ($readback.schemaVersion -ne 2 -or $readback.runs.Count -ne 12 -or -not $readback.allCriteriaPassed) { throw '汇总文件复读判据不符' }
 Write-Output "BASELINE_PASS summary=$summaryPath base=$Base"
 foreach ($run in $readback.runs) { Write-Output ("{0}: {1} {2}/{3} p_hat={4} taskMs={5} wallMs={6} CPU={7}" -f $run.mode,$run.outcome,$run.passed,$run.steps,$run.p_hat,$run.taskMs,$run.wallMs,($run.cpuBeforePercent -join ',')) }

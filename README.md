@@ -142,3 +142,15 @@ notes\                每台机器的本地状态（端口号、python 路径）
     pwsh -NoProfile -File "$env:USERPROFILE\Doubao\skills\desktop-tree-HolyMelody\bench\product_baseline.ps1"
 
 验收条件、测量边界和未覆盖项见 docs\产品验收路线.md。
+
+强模型可选接本机 MCP stdio 适配器：mcp\desktop_tree_mcp.ps1。它提供只读 inspect_window 与带只读状态判据的 run_verified_task。接入前阅读 mcp\README.md。MCP Host 需在每次可能改变状态的工具调用前征得用户确认。接口自身不等于真实模型对照结果。
+
+## 源代码分发包
+
+用 pwsh 7 生成 ZIP、SHA-256 清单和摘要，并在临时目录解压逐项校验：
+
+```powershell
+pwsh -NoProfile -File .\bench\package_release.ps1 -OutputDirectory "$env:TEMP\desktop-tree-release-check"
+```
+
+输出目录必须尚不存在。打包范围为 Git 跟踪文件与未忽略文件，因此可以包含尚未提交的工作树改动。解压复读只验证包内文件与清单一致，不代表干净 Windows 安装、升级或回滚已验收。

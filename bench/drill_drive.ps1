@@ -1,4 +1,4 @@
-<#
+﻿<#
   drill_drive.ps1 — 给 drive.ps1 造两个"整件事"的任务，验它能不能自己判完成。
 
   两个靶子分别代表两类任务：
@@ -19,7 +19,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
 $drive = Join-Path $root 'scripts\drive.ps1'
-$taskPath = Join-Path $env:TEMP ("drive-task-" + $Mode + ".json")
+$taskPath = Join-Path $Base ("drive-task-" + $Mode + ".json")
 
 if (-not (Test-Path $Base)) { New-Item -ItemType Directory -Path $Base -Force | Out-Null }
 
