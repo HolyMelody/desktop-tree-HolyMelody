@@ -1,4 +1,4 @@
-<#
+﻿<#
   elevated-run.ps1 —— 只由计划任务 HolyMelody-AgentElevated 启动的提权运行器。
 
   设计约束（重要，别改）：

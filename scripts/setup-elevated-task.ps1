@@ -1,4 +1,4 @@
-<#
+﻿<#
   setup-elevated-task.ps1 —— 只跑一次：建立「免 UAC 的提权通道」。
 
   做的事：
@@ -63,7 +63,10 @@ Restart-Service -Name $name -Force
 [System.IO.File]::WriteAllText((Join-Path $JobsDir '10-service-restart.ps1.example'), $svcDemo, (New-Object System.Text.UTF8Encoding($false)))
 
 Write-Host '=== 3/4 注册计划任务 ===' -ForegroundColor Cyan
+# 任务主体固定用系统自带的 powershell 5.1：路径稳定，不依赖任何沙箱/用户目录里的解释器。
+# 三个脚本都已存为 UTF-8 with BOM，5.1 能正确解码中文（无 BOM 时 5.1 按 GBK 读，会直接语法报错）。
 $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+Write-Host "   解释器: $ps"
 $action = New-ScheduledTaskAction -Execute $ps -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}"' -f (Join-Path $Root 'elevated-run.ps1'))
 $principal = New-ScheduledTaskPrincipal -UserId ("{0}\{1}" -f $env:USERDOMAIN, $env:USERNAME) -LogonType Interactive -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -MultipleInstances IgnoreNew

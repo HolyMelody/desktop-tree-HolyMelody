@@ -1,15 +1,5 @@
-# 本地状态，不入库
-notes/*.txt
-notes/*.log
-notes/*.jsonl
-
-# 临时产物
-*.png
-*.jpg
-__pycache__/
-*.pyc
-
-# 编辑器
-.vscode/
-.DS_Store
-Thumbs.db
+# 本地状态与虚拟环境，不入库
+notes/
+*.log
+bench/venv/
+bench/__pycache__/

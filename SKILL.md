@@ -50,6 +50,18 @@ pwsh -NoProfile -File "$s\look.ps1" -App 'notepad.exe'
 
 不需要看窗口时（只读文件、跑命令、写代码）不要加载。
 
+## 这个技能只有一个目的：让不够强的模型也快
+
+前沿模型能"看一眼就懂"，小模型不能。对策不是让它多想，而是**把决策写进脚本**：脚本负责分型、兜底、
+重试与退路，模型只做"选哪一个"。三条规矩：
+
+1. **每步不新起解释器。** 本机一次 `pwsh` 启动 2.2–2.6 s，而引擎干活 16 ms——不常驻，98% 的时间都花在起进程上。
+   单步走常驻（`hand.ps1 -Serve` 管道），连不上就一次进程跑 K 步（K=20 约 126 ms/步）。
+2. **先分型再动手。** 用 `route.ps1` 决定走哪条通道，拿不到通道就先问，不要猜着试。
+3. **只拿需要的节点。** 要一个用 `locate`（命中 10 ms），要一片用局部子树，只有真要理解整窗才付那 4 秒全树。
+
+再加上一条安全阀：任何破坏性动作先过 `guard.ps1`，涉权先跑 `elevate.ps1 -Op status`。
+
 ## 主命令：look.ps1
 
 ```powershell
@@ -368,12 +380,13 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 | 通道 | 用在 | 入口 |
 |---|---|---|
 | `hand` | 窗口内有控件、要快（10–30 ms/步） | `hand.ps1 -Serve` + 管道 |
-| `fastsh` | 批量文件 / 文本 / 多命令 / 构建，**没有 UIA、不能提权** | `C:\Users\xyh\AppData\Local\fastsh\fastsh.exe`，说明见 `..\fastsh\SKILL.md` |
+| `fastsh` | 批量文件 / 文本 / 多命令 / 构建，**没有 UIA、不能提权** | `scripts\fastsh.ps1 -Command "..."`，边界见 `references\fastsh.md` |
 | `cli` | 有现成 CLI 的活（git、7z、Office COM） | `route.ps1 -Action <name>` |
 | `uia` | hand 不可用时的整树读 | `look.ps1` / `dump.ps1` |
 | `cdp` | Chromium / Electron（无标准控件） | `cdp.ps1` |
 | `ocr` | 纯图像、无文本层 | `ocr_rapid.ps1` |
 | `elevate` | 需要管理员 | `elevate.ps1` |
+| `bench` | 量"谁更快"，横向复跑五个引擎 | `bench\bench_rivals.py`，见 `references\cross-bench.md` |
 
 **调用约定（硬约束）：** 每步不要新起解释器——一次进程启动 2.2–2.6 s，比干活的 16 ms 贵两个数量级。
 单步走常驻（`hand -Serve` 管道）；连不上就一次进程里跑 K 步（K=20 约 126 ms/步）；
