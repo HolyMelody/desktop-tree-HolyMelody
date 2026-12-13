@@ -81,6 +81,7 @@ pwsh -NoProfile -File "$s\look.ps1" -App 'xxx.exe' -Both -NoCdp
 
 ```powershell
 pwsh -NoProfile -File "$s\route.ps1" -Window <w-id>      # 该走哪条通道 + 实测代价
+pwsh -NoProfile -File "$s\route.ps1" -Action git         # 0 号通道：这事有没有命令行/COM 接口
 pwsh -NoProfile -File "$s\probe.ps1"  -App <exe>          # 要不要唤醒重试
 ```
 
@@ -89,6 +90,8 @@ UIA 这次读了多少控件/是否 `complete`/花了多少毫秒，最后给 `c
 
 | channel | 判据 | 下一步 |
 |---|---|---|
+| `cli` | `-Action` 命中能力表（git / rg / 7z / Word·Excel·PPT 的 COM / python / node） | 直接调命令或 COM，**不读控件树、不碰指针** |
+| `hand` | 常驻手管道在线，且窗口是原生类型 | `hand.ps1` 的 dump/find/locate/setvalue，单步毫秒级 |
 | `cdp` | 调试端口可达且有非协议页 | 直接 `cdp.ps1`，语义最细、零干扰 |
 | `uia-cdp-needed` | Chromium 类窗口 + UIA 能读但 `complete:false` | 以 `--cdp` 重启后走 CDP，别在 UIA 上反复重读 |
 | `cdp-or-ocr` | Chromium 报 `ACTION_FAILED`（薄树建好仍稀） | 三选一：加 `--force-renderer-accessibility` 重启 / CDP / 视觉层 |
@@ -106,6 +109,46 @@ UIA 这次读了多少控件/是否 `complete`/花了多少毫秒，最后给 `c
 
 T3 是"应用没实现无障碍"，不是"没读完"。加 `--force-renderer-accessibility` 也无效。
 详见 `references/electron.md`。
+
+## 常驻手：hand.ps1（把每步的进程启动摊掉）
+
+`agent-desktop` 每次调用都要起一个 node 进程，固定开销约 0.8–1.4 s。多步流程里这笔钱按步重复付，
+而真正的 UIA 遍历在轻窗口上只要十几毫秒。`hand.ps1` 把 UIA 留在**一个常驻进程**里，用命名管道收发 JSON：
+
+```powershell
+# 1) 常量：另开一个窗口挂住（会打印 pipe 名与 pid）
+pwsh -NoProfile -File "$s\hand.ps1" -Serve
+
+# 2) 之后每个请求只是一次管道往返
+pwsh -NoProfile -File "$s\hand.ps1" -Op ping
+pwsh -NoProfile -File "$s\hand.ps1" -Op dump   -Window 'w-247071092'
+pwsh -NoProfile -File "$s\hand.ps1" -Op find   -Class Edit
+pwsh -NoProfile -File "$s\hand.ps1" -Op locate -Window 'w-348456106' -Name '最小化'   # 提供程序侧过滤
+pwsh -NoProfile -File "$s\hand.ps1" -Op setvalue -Ref 0 -Value 'hello'
+pwsh -NoProfile -File "$s\hand.ps1" -Op get      -Ref 0
+pwsh -NoProfile -File "$s\hand.ps1" -Op shutdown
+```
+
+实测（同一台机器，记事本 2 节点窗口，20 步 × 3 轮 = 60 次，全部成功）：
+
+| 口径 | 每步总耗时 | 观察 | 动作 | 复读 |
+|---|---|---|---|---|
+| 空闲（CPU 84%，可用 2.6 GB） | **24.0 ms**（p95 30） | 16.5 | 4.6 | 2.9 |
+| 满负荷（CPU 100%，可用 1.9 GB） | **25.6 ms**（p95 89，去掉首次 dump） | 16.2 | 6.0 | 3.4 |
+| 对照：`agent-desktop` 每步（含 node 启动） | 2400–2800 ms | 820–1080 | 780–960 | 760–780 |
+
+也就是**固定开销被摊掉两个数量级**，剩下的只有树遍历本身。三条边界必须记住：
+
+- **它不缩短大树。** 同一个豆包窗口（586 节点）`hand` 的整树 dump 是 3.9–4.7 s，和 `agent-desktop` 的 4.2–4.7 s 同量级——慢在提供程序逐节点跨进程，不在启动。所以"能定位就别枚举"：
+  `locate -Name` 让提供程序侧过滤，实测 **9–16 ms**（负例全树扫空 132–144 ms），比整树 dump 快 250–400 倍。
+- **根节点不同，看到的不是同一棵树。** 记事本按窗口句柄只出 2 个节点（`Edit` + 状态栏），
+  按进程根出 17 个。`Edit` 在 UIA 里是 `Pane`、**没有 ValuePattern**，只能 `WM_SETTEXT` 直发（`via: wm_text`）。
+  所以动作要分级：`value` → `wm_text` → 退回 `agent-desktop`，不假设"看得见就点得动"。
+- **常驻进程自己要占资源。** 实测 WS 156 MB / 私有 74 MB（含 UIA 程序集）；空闲 CPU 近 0，只在请求时跳一下。
+  这是"无感"的真实成本，论文里按第四轴单独记。
+
+第一次请求含跨进程提供程序初始化（1.0 s 量级），别把它算进单步；`-Serve` 启动时已预热 JSON 解析，
+否则第一帧还要再多付约 1 s。
 
 ## 视觉层：see.ps1
 

@@ -34,6 +34,12 @@
 | CDP 点击 | 命中，不动系统鼠标指针；3 次里 1 次会把目标窗口提到前台 |
 | 观测确定性（豆包静止窗口 10 次） | refs 38–87（2.3 倍波动），complete 恒 false，identity_unproven 恒 true |
 | 长流程（记事本 20 步 × 3 轮） | 60/60 全通，单步 2.4–2.8 s |
+| 常驻手单步（记事本，20 步 × 3 轮） | **24.0 ms**（空闲）/ **25.6 ms**（CPU 100% 负载，去掉首次 dump）；p_hat 1.0 |
+| 常驻手 vs 每步起进程 | 2.4–2.8 s → 24–26 ms，固定开销摊掉约 94–117 倍 |
+| 大树仍慢（豆包 586 节点） | `hand` 3.9–4.7 s，与 `agent-desktop` 4.2–4.7 s 同量级；慢在逐节点跨进程，不在启动 |
+| 提供程序侧定位（`locate -Name`） | **9–16 ms** 命中（负例 132–144 ms），比整树 dump 快 250–400 倍 |
+| 常驻手资源 | WS 156 MB / 私有 74 MB；空闲 CPU ≈ 0；首次请求约 1.0 s |
+| 同一窗口换根节点 | 记事本：窗口根 2 节点（`Edit` 为 `Pane`、无 ValuePattern，只能 `WM_SETTEXT`）/ 进程根 17 节点 |
 
 ## 依赖
 
@@ -59,8 +65,15 @@ pwsh -NoProfile -File "$s\see.ps1" -Window 'w-348456106' -Match '新工作任务
 # 分型：原生 / Chromium / 无树
 pwsh -NoProfile -File "$s\probe.ps1" -App 'clash-desktop-ui.exe'
 
-# 路由：这个窗口该走哪条通道（含实测耗时、CDP 是否可达）
+# 路由：这个窗口该走哪条通道（含实测耗时、CDP 是否可达、常驻手在不在）
 pwsh -NoProfile -File "$s\route.ps1" -Window 'w-348456106'
+
+# 0 号通道：这事有没有命令行/COM 接口，有就别碰界面
+pwsh -NoProfile -File "$s\route.ps1" -Action git
+
+# 常驻手：一个进程挂住，之后每步只付管道往返
+pwsh -NoProfile -File "$s\hand.ps1" -Serve
+pwsh -NoProfile -File "$s\bench-hand.ps1" -Runs 3 -Steps 20
 
 # 动手前过闸门
 pwsh -NoProfile -File "$s\guard.ps1" -Text '删除某个目录'
@@ -72,7 +85,9 @@ pwsh -NoProfile -File "$s\guard.ps1" -Text '删除某个目录'
 SKILL.md              技能说明：分型表、参数速查、边界
 scripts\
   look.ps1            四级阶梯入口
-  route.ps1           通道路由：类名/Chromium/CDP/UIA 实测耗时 → 该走哪层
+  route.ps1           通道路由：类名/Chromium/CDP/UIA 实测耗时 → 该走哪层；`-Action` 查 0 号通道
+  hand.ps1            常驻手：命名管道 + UIA 读取 + 分级语义动作（value / wm_text）
+  bench-hand.ps1      常驻手单步基准（单进程循环，记录当时 CPU 与可用内存）
   dump.ps1            UIA 控件表压缩（带 ref）
   probe.ps1           窗口分型探针
   see.ps1             视觉层（抓图 + OCR）
@@ -88,6 +103,10 @@ scripts\
 references\
   electron.md         Chromium / Electron 三型分型与三种解法
   sources.md          UFO²、OmniParser、Windows-Use 等方案拆解
+docs\
+  方法谱系与代价测量.md   长文：六族方法谱系、代价模型、公开基准对照、可缝合零件
+  长流程与观测稳定性.md   20 步 × 3 轮、三类状态突变的实验设计
+  常驻手实测.md          hand 的单步代价、大树仍慢、提供程序侧定位、资源账
 notes\                每台机器的本地状态（端口号、python 路径）
 ```
 
