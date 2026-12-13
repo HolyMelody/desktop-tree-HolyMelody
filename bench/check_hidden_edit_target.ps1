@@ -1,5 +1,8 @@
 ﻿[CmdletBinding()]
-param()
+param(
+  [int]$Runs = 3,
+  [int]$Steps = 20
+)
 $ErrorActionPreference = 'Stop'
 $pwsh = Join-Path $env:LOCALAPPDATA 'Microsoft/WindowsApps/pwsh.exe'
 $base = Join-Path $env:TEMP ('holy-hidden-check-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
@@ -18,21 +21,22 @@ try {
   $py = 'C:/Users/xyh/Doubao/skills/_rivals/venv/Scripts/python.exe'
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $cpuBefore = (Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 1).CounterSamples.CookedValue
-  & $py (Join-Path $PSScriptRoot 'bench_rivals.py') --hwnd ([string]$state.hwnd) --skip-mcp --runs 1 | Tee-Object -FilePath (Join-Path $base 'pywinauto.json')
+  & $py (Join-Path $PSScriptRoot 'bench_rivals.py') --hwnd ([string]$state.hwnd) --skip-mcp --runs $Runs | Tee-Object -FilePath (Join-Path $base 'pywinauto.json')
   if ($LASTEXITCODE -ne 0) { throw "pywinauto comparison exited $LASTEXITCODE" }
   $pipe = 'holy-hidden-' + [guid]::NewGuid().ToString('N')
   $hand = Start-Process -FilePath $pwsh -ArgumentList @('-NoProfile','-File',(Join-Path $PSScriptRoot '..\scripts\hand.ps1'),'-Serve','-PipeName',$pipe) -PassThru -WindowStyle Hidden
   try {
     $log = Join-Path $base 'hand.jsonl'
-    & $pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\scripts\bench-hand.ps1') -Window ('w-' + $state.hwnd) -Steps 1 -Runs 1 -PipeName $pipe -LogPath $log | Tee-Object -FilePath (Join-Path $base 'hand.txt')
+    & $pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\scripts\bench-hand.ps1') -Window ('w-' + $state.hwnd) -Steps $Steps -Runs $Runs -PipeName $pipe -LogPath $log | Tee-Object -FilePath (Join-Path $base 'hand.txt')
     if ($LASTEXITCODE -ne 0) { throw "hand comparison exited $LASTEXITCODE" }
   } finally { if ($hand -and !$hand.HasExited) { Stop-Process -Id $hand.Id -Force } }
   $text = [System.Text.StringBuilder]::new(256)
   $null = [HiddenCheckNative]::SendMessageW([IntPtr]$state.editHwnd, 0x000D, 256, $text)
-  if ($text.ToString() -ne 'hand-1-1') { throw "Independent WM_GETTEXT readback mismatch: $($text.ToString())" }
+  $expected = "hand-$Runs-$Steps"
+  if ($text.ToString() -ne $expected) { throw "Independent WM_GETTEXT readback mismatch: expected $expected, got $($text.ToString())" }
   $cpuAfter = (Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 1).CounterSamples.CookedValue
   $clock.Stop()
-  [pscustomobject]@{date=(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz');pwsh=$PSVersionTable.PSVersion.ToString();target=$state;hwndAlive=$alive;independentTextReadback=$text.ToString();childPid=$target.Id;wallMs=$clock.ElapsedMilliseconds;cpuBeforePct=[math]::Round($cpuBefore,1);cpuAfterPct=[math]::Round($cpuAfter,1);outputDir=$base} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $base 'result.json') -Encoding utf8
+  [pscustomobject]@{date=(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz');pwsh=$PSVersionTable.PSVersion.ToString();runs=$Runs;stepsPerRun=$Steps;expectedAttempts=$Runs*$Steps;target=$state;hwndAlive=$alive;independentTextReadback=$text.ToString();childPid=$target.Id;wallMs=$clock.ElapsedMilliseconds;cpuBeforePct=[math]::Round($cpuBefore,1);cpuAfterPct=[math]::Round($cpuAfter,1);outputDir=$base} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $base 'result.json') -Encoding utf8
   Get-Content -Raw (Join-Path $base 'result.json')
 } finally {
   if ($target -and !$target.HasExited) { Stop-Process -Id $target.Id -Force }
