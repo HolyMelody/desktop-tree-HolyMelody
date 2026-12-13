@@ -40,6 +40,8 @@
 | 提供程序侧定位（`locate -Name`） | **9–16 ms** 命中（负例 132–144 ms），比整树 dump 快 250–400 倍 |
 | 常驻手资源 | WS 156 MB / 私有 74 MB；空闲 CPU ≈ 0；首次请求约 1.0 s |
 | 同一窗口换根节点 | 记事本：窗口根 2 节点（`Edit` 为 `Pane`、无 ValuePattern，只能 `WM_SETTEXT`）/ 进程根 17 节点 |
+| 同题对照（五个引擎，同一记事本） | 本仓库 16 ms/步 · pywinauto/win32 2.4 ms（3 节点）· pywinauto/uia 52.5 ms（26 节点）· Windows-MCP 0.8.5 2871 ms（整桌面 3 窗口，冷启动 21.6 s）· agent-desktop 1.4–5.6 s；见 `docs/跨方案同题实测.md` |
+| 端到端 vs 引擎内 | 引擎内 16 ms/步，而 CLI 客户端一次往返 4.0–5.4 s（`pwsh` 冷启动 2.2–2.6 s、node 0.71 s、python 0.39 s）——瓶颈在"每步起进程"，不在 UIA |
 
 ## 依赖
 
