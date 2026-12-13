@@ -162,6 +162,26 @@ pwsh -NoProfile -File "$s\hand.ps1" -Op shutdown
 第一次请求含跨进程提供程序初始化（1.0 s 量级），别把它算进单步；`-Serve` 启动时已预热 JSON 解析，
 否则第一帧还要再多付约 1 s。
 
+## 离屏桌面：offscreen.ps1（用户看不见，但只通语义）
+
+把一个 Win32 应用和一只常驻手放进私有桌面，主桌面枚举不到它们，用户屏幕上什么都不出现，也不夺焦。启动：
+
+```powershell
+pwsh -NoProfile -File scripts\offscreen.ps1 -App mspaint.exe -PipeName offhand
+# 输出 {"ok":true,"desktop":"hand-off-xxxxxx","appPid":..,"handPid":..,"pipe":"offhand"}
+handc --pipe offhand --json '{"op":"windows"}'
+handc --pipe offhand --json '{"op":"dump","window":"w-1234","max":600}'
+```
+
+**它只通一半，四条边界必须记住**（实测，见论文 5.4）：
+
+- 通：窗口枚举、UIA 观测（离屏写字板 20 节点 / 149 ms）、UIA 语义动作（invoke 离屏画图的「关闭」真的关掉了）、管道回传（主桌面客户端连离屏手的管道，ping 28 ms）。
+- 不通：`SendInput`（输入只投 input desktop，坐标点击在离屏等于零）；跨桌面窗口消息；UWP 应用（计算器经 shell 代理启动，落不回指定桌面）。
+- 不通就不试：目标是自绘 UI / 只支持坐标的应用时，这条路直接放弃，别在上面耗。
+- `CreateDesktop` 的 87 是**参数错**（`pDevmode`/`dwFlags` 不能非空），不是策略封禁；规范调用返回有效句柄。
+
+两个实测坑：子进程若不脱离调用方的控制台，调用方会一直等句柄（表现为“脚本卡死”），脚本用 `CREATE_NO_WINDOW` 解决；改用 `DETACHED_PROCESS` 则 pwsh 起不来。
+
 ## 视觉层：see.ps1
 
 ```powershell
@@ -336,6 +356,8 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 
 `dump.ps1`：`-App` / `-Window` / `-Max` / `-Warm` / `-Filter` / `-Fold` / `-Root` / `-Windows` / `-Json` / `-NoActions`
 
+`offscreen.ps1`：`-App`（默认 `notepad.exe`）/ `-PipeName`（默认 `offhand`）/ `-Keep`
+
 ## 注意
 
 - ref 只在自己那次快照里有效，跨调用必 `STALE_REF`，重新 dump 而不是重试。
@@ -343,8 +365,10 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 - 截图与 OCR 结果含屏幕内容，按敏感数据处理，临时 PNG 用完即删（`see.ps1` 默认删）。
 - 折叠只吃"无 ref 的空壳容器"，有 ref 的一律展示，宁可截断也不隐瞒。
 - 别把 UIA 读不到当成"窗口是空的"。薄树 / 超时 / 部分读数都不是空。
-- 隐藏桌面（`CreateDesktop`）在本机不可用：计划任务起的干净进程也返回 87，
-  与 agent 沙箱无关；这条别反复试。要物理隔离只能用独立虚拟机。
+- 隐藏桌面（`CreateDesktop`）**可用**，前一版"本机不可用"是错结论：当时传了非空 `pDevmode` 才拿到 87。
+  现在通的是"离屏语义执行"（`offscreen.ps1`）；输入注入、跨桌面消息、UWP 仍然不通，别混为一谈。
+- 判 `dump` 成败要看 `count` 与 `truncated` 两个字段：漏传 `max` 会按 0 截断，返回 `count=0, truncated=true`，
+  外观和"树读不出来"一模一样。
 - 客户端版 Windows 只有一个交互会话额度，所以"无人值守（独占会话）"做不到；
   能做到的是"后台语义操作"，也就是本 skill 的 L0 路径。
 
@@ -398,6 +422,7 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 | `cdp` | Chromium / Electron（无标准控件） | `cdp.ps1` |
 | `ocr` | 纯图像、无文本层 | `ocr_rapid.ps1` |
 | `elevate` | 需要管理员 | `elevate.ps1` |
+| `offscreen` | 要用户完全看不见（Win32 应用）：离屏语义执行，输入注入不通 | `offscreen.ps1 -App <exe>` + `handc --pipe offhand` |
 | `bench` | 量"谁更快"，横向复跑五个引擎 | `bench\bench_rivals.py`，见 `references\cross-bench.md` |
 
 **调用约定（硬约束）：** 每步不要新起解释器——一次进程启动 2.2–2.6 s，比干活的 16 ms 贵两个数量级。
