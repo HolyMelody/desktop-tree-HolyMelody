@@ -82,7 +82,10 @@ function Get-ProfilePath([string]$appKey) { Join-Path $profileDir ("$appKey.json
 function Save-Profile($profile, [string]$appKey, [switch]$Backup) {
   $path = Get-ProfilePath $appKey
   if ($Backup -and (Test-Path -LiteralPath $path)) {
-    $bak = "$path.bak_$(Get-Date -Format 'yyyyMMdd_HHmmss')"
+    $stamp = Get-Date -Format 'yyyyMMdd_HHmmss_fff'
+    $bak = "$path.bak_$stamp"
+    $suffix = 0
+    while (Test-Path -LiteralPath $bak) { $suffix++; $bak = "$path.bak_${stamp}_$suffix" }
     Copy-Item -LiteralPath $path -Destination $bak -Force
     return @{ path = $path; bak = $bak }
   }
@@ -184,12 +187,14 @@ if ($MergeQuirkCode -or $MergeQuirkNote) {
 if ($MarkUse) {
   if (-not $hasProfile) { throw "无档案可记：$profilePath（先建档）" }
   $profile = Get-Content -LiteralPath $profilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+  $s = Save-Profile $profile $appKey -Backup
   $st = $profile.stats
   $st | Add-Member -Force -MemberType NoteProperty -Name uses -Value (([int]$st.uses) + 1)
   $st | Add-Member -Force -MemberType NoteProperty -Name lastUsed -Value (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss')
-  $profile | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $profilePath -Encoding UTF8
-  Write-Audit "$appKey mark-use uses=$($st.uses)"
+  $profile | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $s.path -Encoding UTF8
+  Write-Audit "$appKey mark-use uses=$($st.uses) bak=$($s.bak ?? 'none')"
   "记用 OK : $appKey uses=$($st.uses) lastUsed=$($st.lastUsed)"
+  if ($s.bak) { "备份    : $($s.bak)（回滚=复制回去）" }
   return
 }
 
