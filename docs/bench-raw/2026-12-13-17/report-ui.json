@@ -1,0 +1,63 @@
+{
+  "task": "ui: 三个开关逐个切换并核对",
+  "server": "ready",
+  "steps": 3,
+  "passed": 3,
+  "p_hat": 1.0,
+  "totalMs": 1818,
+  "budgetMs": 90000,
+  "msPerStep": 606,
+  "rows": [
+    {
+      "id": "s1-A",
+      "op": "invoke",
+      "ok": true,
+      "attempts": 1,
+      "ms": 779,
+      "why": "判据通过：日志命中 1 行",
+      "detail": [
+        {
+          "attempt": 1,
+          "actOk": true,
+          "ok": true,
+          "ms": 773,
+          "why": "判据通过：日志命中 1 行"
+        }
+      ]
+    },
+    {
+      "id": "s2-B",
+      "op": "invoke",
+      "ok": true,
+      "attempts": 1,
+      "ms": 526,
+      "why": "判据通过：日志命中 1 行",
+      "detail": [
+        {
+          "attempt": 1,
+          "actOk": true,
+          "ok": true,
+          "ms": 526,
+          "why": "判据通过：日志命中 1 行"
+        }
+      ]
+    },
+    {
+      "id": "s3-C",
+      "op": "invoke",
+      "ok": true,
+      "attempts": 1,
+      "ms": 486,
+      "why": "判据通过：日志命中 1 行",
+      "detail": [
+        {
+          "attempt": 1,
+          "actOk": true,
+          "ok": true,
+          "ms": 486,
+          "why": "判据通过：日志命中 1 行"
+        }
+      ]
+    }
+  ]
+}

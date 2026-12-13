@@ -1,0 +1,80 @@
+{
+  "task": "files: 归档 50 文件并核对",
+  "server": "ready",
+  "steps": 4,
+  "passed": 4,
+  "p_hat": 1.0,
+  "totalMs": 11434,
+  "budgetMs": 120000,
+  "msPerStep": 2858,
+  "rows": [
+    {
+      "id": "s1-archive",
+      "op": "exec",
+      "ok": true,
+      "attempts": 1,
+      "ms": 6344,
+      "why": "判据通过：文件在",
+      "detail": [
+        {
+          "attempt": 1,
+          "actOk": true,
+          "ok": true,
+          "ms": 6340,
+          "why": "判据通过：文件在"
+        }
+      ]
+    },
+    {
+      "id": "s2-doc-bucket",
+      "op": "wait",
+      "ok": true,
+      "attempts": 1,
+      "ms": 431,
+      "why": "判据通过：文件数 15",
+      "detail": [
+        {
+          "attempt": 1,
+          "actOk": true,
+          "ok": true,
+          "ms": 431,
+          "why": "判据通过：文件数 15"
+        }
+      ]
+    },
+    {
+      "id": "s3-empty",
+      "op": "wait",
+      "ok": true,
+      "attempts": 1,
+      "ms": 425,
+      "why": "判据通过：文件数 3",
+      "detail": [
+        {
+          "attempt": 1,
+          "actOk": true,
+          "ok": true,
+          "ms": 424,
+          "why": "判据通过：文件数 3"
+        }
+      ]
+    },
+    {
+      "id": "s4-rerun",
+      "op": "exec",
+      "ok": true,
+      "attempts": 1,
+      "ms": 4207,
+      "why": "判据通过：文件数 15",
+      "detail": [
+        {
+          "attempt": 1,
+          "actOk": true,
+          "ok": true,
+          "ms": 4207,
+          "why": "判据通过：文件数 15"
+        }
+      ]
+    }
+  ]
+}

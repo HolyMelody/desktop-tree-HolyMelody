@@ -426,6 +426,7 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 | `elevate` | 需要管理员 | `elevate.ps1` |
 | `offscreen` | 要用户完全看不见（Win32 应用）：离屏语义执行，输入注入不通 | `offscreen.ps1 -App <exe>` + `handc --pipe offhand` |
 | `archive` | 整理一堆文件：按类型归档、去重、处理重名、出报告、可重跑 | `archive.ps1 -Root <目录> -Out <目录> [-DryRun]`；先 `-DryRun` 看清单 |
+| `drive` | **一整件事**：多步 + 自动判完成 + 失败重试 + 出报告 | `drive.ps1 -Task task.json`，任务写法见下节 |
 | `bench` | 量"谁更快"，横向复跑五个引擎 | `bench\bench_rivals.py`，见 `references\cross-bench.md` |
 
 **调用约定（硬约束）：** 每步不要新起解释器——一次进程启动 2.2–2.6 s，比干活的 16 ms 贵两个数量级。
@@ -443,6 +444,32 @@ notes 存在 `skills\desktop-tree-HolyMelody\notes\<app>.md`，跨会话复用�
 
 `fastsh` 的三十余个内置命令说明留在它自己的 `SKILL.md` 里，本文件只留路由，不复制一份——
 两份说明必然不同步，路由表同步一处就够了。
+
+## 任务级：drive.ps1（一件事，一次跑完）
+
+`hand` 解决"一步多快"，`archive` 解决"一类事怎么做"，`drive` 解决"做完了没有"——判据写进任务文件，脚本自己跑、自己判、失败自己重来，最后给出逐步骤结果和任务级成功率。
+
+```json
+{
+  "name": "归档并核对",
+  "budgetMs": 120000,
+  "steps": [
+    { "id": "s1", "op": "exec", "cmd": "pwsh -NoProfile -File scripts\\archive.ps1 -Root D:\\in -Out D:\\in\\归档",
+      "verify": { "fileExists": "D:\\in\\归档\\manifest.json" }, "retry": 0 },
+    { "id": "s2", "op": "wait", "settleMs": 200,
+      "verify": { "fileCount": { "dir": "D:\\in\\归档\\文档", "equals": 15 } }, "retry": 1 },
+    { "id": "s3", "op": "invoke", "window": "w-1234", "name": "关闭", "settleMs": 400,
+      "verify": { "gone": { "window": "w-1234", "name": "关闭" } }, "retry": 2 }
+  ]
+}
+```
+
+`op`：`locate` / `invoke` / `setvalue` / `get` / `dump` / `exec` / `wait`。
+`verify`：`exists` / `gone` / `value` / `nodes` / `fileExists` / `fileCount` / `logContains`。
+
+三条规矩别绕开：动作前重新观测（`ref` 一次性，脚本已按此实现）；**判据只认可读状态，不认动作返回值**；一步失败只重试，不判整任务失败，失败原因会留在报告里。hand 服务不在时 `drive.ps1` 自己起、跑完自己关，所以入口只有一个。
+
+本机实测（`bench\drill_drive.ps1`，可复跑）：文件任务 4/4、11 434 ms；界面任务 3/3、1 818 ms；负向对照（点不存在的按钮）0/1、重试 3 次、`LOCATE_NOT_FOUND`。**报告里出现 `p_hat` 时必须连任务与步数一起说**，它只对那一组任务成立。
 
 ## 参考文档
 
