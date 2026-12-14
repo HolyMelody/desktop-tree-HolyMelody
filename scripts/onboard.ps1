@@ -99,37 +99,73 @@ function Write-Audit([string]$line) {
   ("{0} {1}" -f (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'), $line) | Add-Content -LiteralPath $auditLog -Encoding UTF8
 }
 
+function Enter-ProfileLock([string]$profilePath) {
+  $hashProvider = [Security.Cryptography.SHA256]::Create()
+  try { $suffix = [Convert]::ToHexString($hashProvider.ComputeHash([Text.Encoding]::UTF8.GetBytes($profilePath.ToLowerInvariant()))) }
+  finally { $hashProvider.Dispose() }
+  $mutex = [Threading.Mutex]::new($false, ('Local\HolyMelodyProfile_' + $suffix))
+  try {
+    try { $acquired = $mutex.WaitOne(30000) }
+    catch [Threading.AbandonedMutexException] { $acquired = $true }
+    if (-not $acquired) { throw "等待档案锁超时：$profilePath" }
+    return $mutex
+  } catch {
+    $mutex.Dispose()
+    throw
+  }
+}
+
+function Exit-ProfileLock([Threading.Mutex]$mutex) {
+  if (-not $mutex) { return }
+  try { $mutex.ReleaseMutex() } finally { $mutex.Dispose() }
+}
+
+function Write-ProfileTransaction($profile, [string]$appKey, [string]$auditLine) {
+  $saved = Save-Profile $profile $appKey -Backup
+  $tempProfilePath = $saved.path + '.tmp_' + [guid]::NewGuid().ToString('N')
+  try {
+    $profile | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $tempProfilePath -Encoding UTF8
+    Move-Item -LiteralPath $tempProfilePath -Destination $saved.path -Force
+    Write-Audit ("{0} bak={1}" -f $auditLine, ($saved.bak ?? 'none'))
+    return $saved
+  } catch {
+    $writeFailure = $_
+    if ($saved.bak -and (Test-Path -LiteralPath $saved.bak -PathType Leaf)) {
+      try { Copy-Item -LiteralPath $saved.bak -Destination $saved.path -Force }
+      catch { throw "档案回写失败且备份恢复也失败。回写错误=$($writeFailure.Exception.Message)，恢复错误=$($_.Exception.Message)，备份=$($saved.bak)" }
+    } else {
+      Remove-Item -LiteralPath $saved.path -Force -ErrorAction SilentlyContinue
+    }
+    throw $writeFailure
+  } finally {
+    Remove-Item -LiteralPath $tempProfilePath -Force -ErrorAction SilentlyContinue
+  }
+}
+
 if ($RecordFailure) {
   if (-not $App) { throw '-RecordFailure 需要 -App <进程名>' }
   if ([IO.Path]::GetFileName($App) -ne $App -or $App -notmatch '^[A-Za-z0-9._ -]{1,128}$') { throw 'App 必须是单个应用进程名' }
   if (-not $FailureCode -or $FailureCode -notmatch '^[A-Z][A-Z0-9_]{0,63}$') { throw 'FailureCode 格式无效' }
   $appKey = $App
   $profilePath = Get-ProfilePath $appKey
-  if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) {
-    [pscustomobject]@{ok=$false;status='NO_PROFILE';app=$appKey;failureCode=$FailureCode;count=$FailureCount} | ConvertTo-Json -Compress
-    exit 4
-  }
-  $profile = Get-Content -LiteralPath $profilePath -Raw -Encoding UTF8 | ConvertFrom-Json
-  if (-not $profile.stats) { throw "档案缺少 stats：$profilePath" }
-  $saved = Save-Profile $profile $appKey -Backup
-  $stats = $profile.stats
-  $stats | Add-Member -Force -MemberType NoteProperty -Name failures -Value ([int]$stats.failures + $FailureCount)
-  $tempProfilePath = $saved.path + '.tmp_' + [guid]::NewGuid().ToString('N')
+  $profileMutex = Enter-ProfileLock $profilePath
+  $noProfile = $false
   try {
-    $profile | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $tempProfilePath -Encoding UTF8
-    Move-Item -LiteralPath $tempProfilePath -Destination $saved.path -Force
-    Write-Audit "$appKey drive-failure code=$FailureCode count=$FailureCount bak=$($saved.bak ?? 'none')"
-  } catch {
-    $writeFailure = $_
-    if ($saved.bak -and (Test-Path -LiteralPath $saved.bak -PathType Leaf)) {
-      try { Copy-Item -LiteralPath $saved.bak -Destination $saved.path -Force }
-      catch { throw "档案回写失败且备份恢复也失败。回写错误=$($writeFailure.Exception.Message)，恢复错误=$($_.Exception.Message)，备份=$($saved.bak)" }
+    if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) {
+      [pscustomobject]@{ok=$false;status='NO_PROFILE';app=$appKey;failureCode=$FailureCode;count=$FailureCount} | ConvertTo-Json -Compress
+      $noProfile = $true
+    } else {
+      $profile = Get-Content -LiteralPath $profilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+      if (-not $profile.stats) { throw "档案缺少 stats：$profilePath" }
+      $stats = $profile.stats
+      $stats | Add-Member -Force -MemberType NoteProperty -Name failures -Value ([int]$stats.failures + $FailureCount)
+      $saved = Write-ProfileTransaction $profile $appKey "$appKey drive-failure code=$FailureCode count=$FailureCount"
+      [pscustomobject]@{ok=$true;status='RECORDED';app=$appKey;failureCode=$FailureCode;count=$FailureCount;failures=$stats.failures;backup=$saved.bak} | ConvertTo-Json -Compress
     }
-    throw $writeFailure
   } finally {
-    Remove-Item -LiteralPath $tempProfilePath -Force -ErrorAction SilentlyContinue
+    Exit-ProfileLock $profileMutex
   }
-  [pscustomobject]@{ok=$true;status='RECORDED';app=$appKey;failureCode=$FailureCode;count=$FailureCount;failures=$stats.failures;backup=$saved.bak} | ConvertTo-Json -Compress
+  if ($noProfile) { exit 4 }
   return
 }
 
@@ -204,34 +240,40 @@ $hasProfile = Test-Path -LiteralPath $profilePath
 
 # ---------------------------------------------------------------- MergeQuirk / MarkUse（回写路径，先于建档判断：给已有档案用）
 if ($MergeQuirkCode -or $MergeQuirkNote) {
-  if (-not $hasProfile) { throw "无档案可回写：$profilePath（先建档）" }
   if (-not $MergeQuirkCode -or -not $MergeQuirkNote) { throw '回写需要 -MergeQuirkCode 与 -MergeQuirkNote 成对' }
-  $profile = Get-Content -LiteralPath $profilePath -Raw -Encoding UTF8 | ConvertFrom-Json
-  $s = Save-Profile $profile $appKey -Backup
-  $q = [pscustomobject]@{ at = (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'); code = $MergeQuirkCode; note = $MergeQuirkNote }
-  $quirks = @($profile.quirks) + @($q)
-  $profile | Add-Member -Force -MemberType NoteProperty -Name quirks -Value $quirks
-  $st = $profile.stats
-  $st | Add-Member -Force -MemberType NoteProperty -Name failures -Value (([int]$st.failures) + 1)
-  $profile | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $s.path -Encoding UTF8
-  Write-Audit "$appKey merge-quirk code=$MergeQuirkCode bak=$($s.bak ?? 'none')"
-  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-  "回写 OK : $appKey quirks=$($quirks.Count) failures=$($st.failures)"
-  if ($s.bak) { "备份    : $($s.bak)（回滚=复制回去）" }
+  $profileMutex = Enter-ProfileLock $profilePath
+  try {
+    if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) { throw "无档案可回写：$profilePath（先建档）" }
+    $profile = Get-Content -LiteralPath $profilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $q = [pscustomobject]@{ at = (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'); code = $MergeQuirkCode; note = $MergeQuirkNote }
+    $quirks = @($profile.quirks) + @($q)
+    $profile | Add-Member -Force -MemberType NoteProperty -Name quirks -Value $quirks
+    $st = $profile.stats
+    $st | Add-Member -Force -MemberType NoteProperty -Name failures -Value (([int]$st.failures) + 1)
+    $s = Write-ProfileTransaction $profile $appKey "$appKey merge-quirk code=$MergeQuirkCode"
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    "回写 OK : $appKey quirks=$($quirks.Count) failures=$($st.failures)"
+    if ($s.bak) { "备份    : $($s.bak)（回滚=复制回去）" }
+  } finally {
+    Exit-ProfileLock $profileMutex
+  }
   return
 }
 
 if ($MarkUse) {
-  if (-not $hasProfile) { throw "无档案可记：$profilePath（先建档）" }
-  $profile = Get-Content -LiteralPath $profilePath -Raw -Encoding UTF8 | ConvertFrom-Json
-  $s = Save-Profile $profile $appKey -Backup
-  $st = $profile.stats
-  $st | Add-Member -Force -MemberType NoteProperty -Name uses -Value (([int]$st.uses) + 1)
-  $st | Add-Member -Force -MemberType NoteProperty -Name lastUsed -Value (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss')
-  $profile | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $s.path -Encoding UTF8
-  Write-Audit "$appKey mark-use uses=$($st.uses) bak=$($s.bak ?? 'none')"
-  "记用 OK : $appKey uses=$($st.uses) lastUsed=$($st.lastUsed)"
-  if ($s.bak) { "备份    : $($s.bak)（回滚=复制回去）" }
+  $profileMutex = Enter-ProfileLock $profilePath
+  try {
+    if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) { throw "无档案可记：$profilePath（先建档）" }
+    $profile = Get-Content -LiteralPath $profilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $st = $profile.stats
+    $st | Add-Member -Force -MemberType NoteProperty -Name uses -Value (([int]$st.uses) + 1)
+    $st | Add-Member -Force -MemberType NoteProperty -Name lastUsed -Value (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss')
+    $s = Write-ProfileTransaction $profile $appKey "$appKey mark-use uses=$($st.uses)"
+    "记用 OK : $appKey uses=$($st.uses) lastUsed=$($st.lastUsed)"
+    if ($s.bak) { "备份    : $($s.bak)（回滚=复制回去）" }
+  } finally {
+    Exit-ProfileLock $profileMutex
+  }
   return
 }
 
@@ -289,9 +331,17 @@ $profile = [pscustomobject]@{
   stats         = [pscustomobject]@{ uses = 0; failures = 0; aiInterventions = 0; lastUsed = $null }
 }
 
-$s = Save-Profile $profile $appKey -Backup
-$profile | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $s.path -Encoding UTF8
-Write-Audit "$appKey profile channel=$($route.channel ?? 'n/a') nodes=$($census.nodes) invoke=$($census.invoke) toggle=$($census.toggle) bak=$($s.bak ?? 'none')"
+$profileMutex = Enter-ProfileLock $profilePath
+try {
+  if (Test-Path -LiteralPath $profilePath -PathType Leaf) {
+    $latestProfile = Get-Content -LiteralPath $profilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($latestProfile.stats) { $profile.stats = $latestProfile.stats }
+    if ($latestProfile.quirks) { $profile.quirks = @($latestProfile.quirks) }
+  }
+  $s = Write-ProfileTransaction $profile $appKey "$appKey profile channel=$($route.channel ?? 'n/a') nodes=$($census.nodes) invoke=$($census.invoke) toggle=$($census.toggle)"
+} finally {
+  Exit-ProfileLock $profileMutex
+}
 
 "通道   : $($route.channel)（route 实测）"
 "  $($route.why)"
