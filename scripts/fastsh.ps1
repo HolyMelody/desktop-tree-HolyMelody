@@ -11,9 +11,10 @@
 
   不传 -Raw 时，末尾那行 "[3ms · built-in]" 会被剥掉，输出可直接当数据处理。
 #>
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Single')]
 param(
-  [Parameter(Mandatory = $true)][string]$Command,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Single')][ValidateNotNullOrEmpty()][string]$Command,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Batch')][ValidateNotNullOrEmpty()][string[]]$Commands,
   [switch]$Raw
 )
 
@@ -29,17 +30,26 @@ if (-not $exe) {
 }
 
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
-$out = & $exe run $Command 2>&1 | Out-String
+$mode = if ($PSCmdlet.ParameterSetName -eq 'Batch') { 'batch' } else { 'run' }
+$fastshArgs = @($mode)
+if ($mode -eq 'batch') { $fastshArgs += $Commands } else { $fastshArgs += $Command }
+$out = & $exe @fastshArgs 2>&1 | Out-String
+$commandExitCode = $LASTEXITCODE
 $sw.Stop()
 
 $lines = $out -split "`r?`n"
 $timing = ''
 if (-not $Raw) {
+  $lastNonBlankIndex = $lines.Count - 1
+  while ($lastNonBlankIndex -ge 0 -and [string]::IsNullOrWhiteSpace($lines[$lastNonBlankIndex])) {
+    $lastNonBlankIndex--
+  }
+  if ($lastNonBlankIndex -ge 0 -and $lines[$lastNonBlankIndex] -match '^\[\d+(?:\.\d+)?ms(?:\s*·\s*[^\]\r\n]+)?\]$') {
+    $timing = $lines[$lastNonBlankIndex]
+  }
   $trimmed = New-Object System.Collections.Generic.List[string]
   for ($i = 0; $i -lt $lines.Count; $i++) {
-    if ($i -eq $lines.Count - 1 -or ($i -eq $lines.Count - 2 -and $lines[$i] -eq '')) {
-      if ($lines[$i] -match '^\[[^\]]+\]$') { $timing = $lines[$i]; continue }
-    }
+    if ($timing -and $i -eq $lastNonBlankIndex) { continue }
     $trimmed.Add($lines[$i])
   }
   $body = ($trimmed -join "`n").TrimEnd()
@@ -48,8 +58,9 @@ if (-not $Raw) {
 }
 
 [pscustomobject]@{
-  ok      = ($LASTEXITCODE -eq 0)
-  exit    = $LASTEXITCODE
+  ok      = ($commandExitCode -eq 0)
+  exit    = $commandExitCode
+  mode    = $mode
   wall_ms = [int]$sw.ElapsedMilliseconds
   timing  = $timing
   output  = $body

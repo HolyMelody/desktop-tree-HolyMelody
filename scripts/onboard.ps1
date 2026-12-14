@@ -43,6 +43,7 @@ $routeScript = Join-Path $repoRoot 'scripts\route.ps1'
 if (-not (Test-Path -LiteralPath $profileDir)) { New-Item -ItemType Directory -Path $profileDir -Force | Out-Null }
 
 $ad = Join-Path $env:APPDATA 'npm\agent-desktop.ps1'
+. (Join-Path $PSScriptRoot 'agent-desktop-env.ps1')
 if (-not (Test-Path -LiteralPath $ad) -and -not $RecordFailure) { throw "找不到 agent-desktop: $ad" }
 
 Add-Type -Namespace OB -Name Win -MemberDefinition @'
@@ -311,7 +312,7 @@ if ($Check) {
 "建档   : $appKey（window=$($meta.id) class=$($meta.class) pid=$($meta.pid)）"
 $route = $null
 try {
-  $routeJson = & $routeScript -Window $meta.id -Json
+  $routeJson = & $routeScript -Window $meta.id -ProbeUia -Json
   $route = ($routeJson -join '') | ConvertFrom-Json
 } catch { "route 失败（不阻断建档）：$($_.Exception.Message)" }
 

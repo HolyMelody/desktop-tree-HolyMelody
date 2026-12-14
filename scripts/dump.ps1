@@ -5,7 +5,8 @@ param(
     [string]$Root,
     [int]$Max = 100,
     [int]$Fold = 6,
-    [int]$Warm = 3,
+    [int]$Warm = 1,
+    [ValidateRange(1000,60000)][int]$TimeoutMs = 8000,
     [string]$Filter,
     [switch]$Windows,
     [switch]$Json,
@@ -13,19 +14,32 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'agent-desktop-env.ps1')
+. (Join-Path $PSScriptRoot 'resolve-window.ps1')
+. (Join-Path $PSScriptRoot 'tool-runtime.ps1')
 $ad = 'agent-desktop'
 
 function Invoke-Ad([string[]]$AdArgs) {
-    return (& $ad @AdArgs 2>&1 | Out-String).Trim()
+    $result = Invoke-DesktopTreeProcess -FilePath $ad -ArgumentList $AdArgs -TimeoutMs ($TimeoutMs + 2500)
+    if ($result.error -and $result.error.code -ne 'PROCESS_EXIT_FAILED') {
+        return ([pscustomobject]@{ok=$false;error=$result.error} | ConvertTo-Json -Compress -Depth 4)
+    }
+    if (ConvertFrom-DesktopTreeJson -Text $result.stdout) { return $result.stdout.Trim() }
+    if (ConvertFrom-DesktopTreeJson -Text $result.stderr) { return $result.stderr.Trim() }
+    return (($result.stdout, $result.stderr) -join "`n").Trim()
 }
 
 function Get-Payload([string]$Text) {
-    $line = ($Text -split "`r?`n" | Where-Object { $_.Trim().StartsWith('{') } | Select-Object -First 1)
-    if (-not $line) { return $null }
-    try { return $line | ConvertFrom-Json } catch { return $null }
+    return ConvertFrom-DesktopTreeJson -Text $Text
 }
 
 function Count-Refs([string]$Text) { return ([regex]::Matches($Text, '"ref_id"')).Count }
+
+function Stop-DumpWithError($Payload) {
+    if ($Json) { $Payload | ConvertTo-Json -Compress -Depth 12 }
+    else { Write-Output ("ERR [" + $Payload.error.code + "] " + $Payload.error.message) }
+    exit 1
+}
 
 $actionMap = @{
     'Click' = 'click'; 'SetValue' = 'set'; 'SetFocus' = ''; 'Expand' = 'exp'; 'Collapse' = 'col'
@@ -42,7 +56,8 @@ $stateMap = @{
 # ---------- 窗口清单 ----------
 if ($Windows) {
     $payload = Get-Payload (Invoke-Ad @('list-windows'))
-    if (-not $payload -or -not $payload.ok) { Write-Output "ERR 无法列出窗口"; exit 1 }
+    if (-not $payload) { Stop-DumpWithError ([pscustomobject]@{ok=$false; error=@{code='INVALID_RESPONSE'; message='Unable to parse agent-desktop window list.'}}) }
+    if (-not $payload.ok) { Stop-DumpWithError $payload }
     $rows = @($payload.data | ForEach-Object {
         $b = $_.bounds
         [pscustomobject]@{
@@ -68,9 +83,21 @@ if (-not $App -and -not $Window) {
 
 # ---------- 快照（带 Chromium 唤醒重试） ----------
 $adArgs = @('snapshot', '-i')
-if ($App) { $adArgs += @('--app', $App) }
+# An explicit ID is already an unambiguous target and needs no extra listing.
+if ($App -and -not $Window) {
+    $discovered = Get-Payload (Invoke-Ad @('list-windows'))
+    $discoveryError = $null
+    if (-not $discovered) {
+        $discoveryError = [pscustomobject]@{code='INVALID_RESPONSE'; message='Unable to parse agent-desktop window list.'}
+    } elseif (-not $discovered.ok) { $discoveryError = $discovered.error }
+    $knownWindows = if ($discovered -and $discovered.ok) { @($discovered.data) } else { @() }
+    $resolved = Resolve-DesktopTreeWindow -App $App -Windows $knownWindows -DiscoveryError $discoveryError -NativeFallback
+    if (-not $resolved.ok) { Stop-DumpWithError $resolved }
+    $Window = [string]$resolved.data.id
+}
 if ($Window) { $adArgs += @('--window-id', $Window) }
 if ($Root) { $adArgs += @('--root', $Root) }
+$adArgs += @('--timeout-ms', [string]$TimeoutMs)
 
 $best = $null; $bestRefs = -1; $lastErr = $null; $trace = @(); $attempts = 0
 $tries = [Math]::Max(1, $Warm)
@@ -79,11 +106,12 @@ for ($i = 1; $i -le $tries; $i++) {
     $attempts = $i
     $text = Invoke-Ad $adArgs
     $payload = Get-Payload $text
-    if (-not $payload) { $trace += 'noout'; Start-Sleep -Milliseconds 700; continue }
+    if (-not $payload) { $trace += 'noout'; if ($i -lt $tries) { Start-Sleep -Milliseconds 700 }; continue }
     if (-not $payload.ok) {
         $lastErr = $payload
         $trace += $payload.error.code
-        Start-Sleep -Milliseconds 800
+        if ($payload.error.code -in @('PERM_DENIED', 'APP_NOT_FOUND', 'WINDOW_NOT_FOUND', 'INVALID_ARGUMENT', 'TIMEOUT')) { break }
+        if ($i -lt $tries) { Start-Sleep -Milliseconds 800 }
         continue
     }
     $c = Count-Refs $text
@@ -91,15 +119,22 @@ for ($i = 1; $i -le $tries; $i++) {
     if ($c -gt $bestRefs) { $bestRefs = $c; $best = $payload }
     if ($c -ge 20) { break }
     if ($c -ge 8 -and $payload.data.complete) { break }
-    if ($c -eq 0) { Start-Sleep -Milliseconds 900 }
+    if ($c -eq 0 -and $i -lt $tries) { Start-Sleep -Milliseconds 900 }
 }
 
 if (-not $best) {
     if ($lastErr) {
+        if ($Json) { $lastErr | ConvertTo-Json -Compress -Depth 12; exit 1 }
         Write-Output ("ERR [" + $lastErr.error.code + "] " + $lastErr.error.message)
         if ($lastErr.error.recovery.strategy) { Write-Output ("hint: " + $lastErr.error.recovery.strategy) }
     }
-    else { Write-Output "ERR 无法解析快照输出" }
+    else {
+        if ($Json) {
+            [ordered]@{ ok=$false; error=@{code='INVALID_RESPONSE'; message='Unable to parse agent-desktop snapshot output.'} } | ConvertTo-Json -Compress -Depth 4
+            exit 1
+        }
+        Write-Output "ERR 无法解析快照输出"
+    }
     exit 1
 }
 
@@ -234,10 +269,10 @@ if ($Filter -and $rows.Count -eq 0) {
     Write-Output "  下一步：去掉 -Filter 用 -Max 40 看全表，或换更短的关键词。"
 }
 if ($zeroTree) {
-    Write-Output "! 该窗口没有无障碍树：$($win.app_name) 多半是自绘/Canvas UI（egui、游戏、部分 Qt），UIA 路线无效"
-    Write-Output "  下一步：只能截图+坐标。这类应用没实现无障碍，加 --force-renderer-accessibility 也无效（见 references/electron.md 第四节）"
+    Write-Output "! 本次没有读到可用 UIA 控件：$($win.app_name)，可能未就绪或为自绘界面"
+    Write-Output "  下一步：使用已确认的 CDP 端点，或截图/OCR；零控件不能证明应用永远没有无障碍支持"
 }
 elseif ($incomplete) {
-    Write-Output "! 只读到 $($payload.data.nodes_observed) 个节点（Chromium 渐进唤醒）：可 -Warm 5 重试，或用 -Filter 定位"
+    Write-Output "! 本次只读到 $($payload.data.nodes_observed) 个节点：优先局部定位或切换已知通道，避免反复读取全树"
 }
-Write-Output "act: agent-desktop click '${snap}:eN'  /  set-value / type / press"
+Write-Output "act: pwsh -NoProfile -File '$PSScriptRoot\ad.ps1' click '${snap}:eN'  /  set-value / type / press"

@@ -6,6 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'agent-desktop-env.ps1')
 $dump = Join-Path $PSScriptRoot 'dump.ps1'
 
 if (-not $App -and -not $Window) { Write-Output "usage: probe.ps1 -App <exe> [-Warm 5]"; exit 2 }

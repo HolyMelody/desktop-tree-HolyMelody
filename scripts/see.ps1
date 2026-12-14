@@ -26,6 +26,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'agent-desktop-env.ps1')
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ocrWin = Join-Path $here 'ocr.ps1'
 $ocrRapid = Join-Path $here 'ocr_rapid.ps1'
@@ -56,7 +57,7 @@ if (-not $App -and -not $Window) {
 
 # ---------- 找窗口 ----------
 $wins = Get-Payload (Invoke-Ad @('list-windows'))
-if (-not $wins -or -not $wins.ok) { Write-Output 'ERR 无法列出窗口'; exit 1 }
+if (-not $wins -or -not $wins.ok) { Write-Output ("ERR 无法列出窗口 [" + $wins.error.code + "] " + $wins.error.message); exit 1 }
 $target = $null
 if ($Window) { $target = @($wins.data | Where-Object { $_.id -eq $Window })[0] }
 else {
@@ -203,7 +204,7 @@ else {
         Write-Output "! 没匹配到「$Match」。换同义词再试；仍是 0 就 -Engine rapid 看是不是系统 OCR 漏字"
     }
     Write-Output ("坐标是窗口内相对值；绝对屏幕点 = " + $originX + '+cx, ' + $originY + '+cy')
-    Write-Output ("点击（需 --headed，会抢焦点）：agent-desktop mouse-click --xy <绝对X>,<绝对Y> --headed")
+    Write-Output ("点击（需 --headed，会抢焦点）：pwsh -NoProfile -File '$here\ad.ps1' mouse-click --xy <绝对X>,<绝对Y> --headed")
 }
 
 if (-not $KeepPng -and (Test-Path -LiteralPath $tmp)) { Remove-Item -LiteralPath $tmp -Force }

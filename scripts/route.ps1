@@ -17,8 +17,9 @@ param(
   [string]$Window,
   [string]$App,
   [int]$CdpPort = 9222,
-  [int]$UiaTimeoutMs = 8000,
+  [ValidateRange(1000,60000)][int]$UiaTimeoutMs = 8000,
   [string]$Action,
+  [switch]$ProbeUia,
   [switch]$Json
 )
 
@@ -71,14 +72,22 @@ try {
   $hr = New-Object System.IO.StreamReader($pc, [System.Text.Encoding]::UTF8)
   $hw.AutoFlush = $true
   $hw.WriteLine('{"op":"ping"}')
-  $line = $hr.ReadLine()
+  $readTask = $hr.ReadLineAsync()
+  if (-not $readTask.Wait(300)) { throw 'Hand ping read timed out.' }
+  $line = $readTask.Result
   $swH.Stop(); $handMs = [int]$swH.ElapsedMilliseconds
   if ($line -and (($line | ConvertFrom-Json).ok)) { $handOk = $true }
-  $hw.Dispose(); $hr.Dispose(); $pc.Dispose()
-} catch { $handOk = $false }
+} catch { $handOk = $false } finally {
+  if ($pc) { $pc.Dispose() }
+  if ($hr) { $hr.Dispose() }
+  if ($hw) { $hw.Dispose() }
+}
 
 $ad = Join-Path $env:APPDATA 'npm\agent-desktop.ps1'
-if (-not (Test-Path $ad)) { throw "找不到 agent-desktop: $ad" }
+. (Join-Path $PSScriptRoot 'agent-desktop-env.ps1')
+. (Join-Path $PSScriptRoot 'resolve-window.ps1')
+. (Join-Path $PSScriptRoot 'tool-runtime.ps1')
+if (-not (Test-Path $ad)) { $ad = 'agent-desktop' }
 
 Add-Type -Namespace TR -Name Win -MemberDefinition @'
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder sb, int max);
@@ -86,19 +95,39 @@ Add-Type -Namespace TR -Name Win -MemberDefinition @'
 '@ -ErrorAction SilentlyContinue
 
 function Get-Windows {
-  $out = & $ad list-windows 2>$null
-  try { return (($out -join '') | ConvertFrom-Json).data } catch { return @() }
+  $result = Invoke-DesktopTreeProcess -FilePath $ad -ArgumentList @('list-windows') -TimeoutMs ($UiaTimeoutMs + 2500)
+  if ($result.error -and $result.error.code -ne 'PROCESS_EXIT_FAILED') { return [pscustomobject]@{ok=$false;error=$result.error} }
+  $payload = ConvertFrom-DesktopTreeJson -Text $result.stdout
+  if ($payload) { return $payload }
+  return ConvertFrom-DesktopTreeJson -Text $result.stderr
 }
 
-$wins = Get-Windows
-if ($Window) {
-  $w = $wins | Where-Object { $_.id -eq $Window } | Select-Object -First 1
-} elseif ($App) {
-  $w = $wins | Where-Object { $_.app_name -like "*$App*" -or $_.title -like "*$App*" } | Select-Object -First 1
-} else {
-  $w = $wins | Where-Object { $_.is_focused } | Select-Object -First 1
+function Stop-WithRouteError($errorObject) {
+  if (-not $errorObject) { $errorObject = [pscustomobject]@{code='WINDOW_DISCOVERY_FAILED';message='Window discovery did not return a usable result.'} }
+  if ($Json) {
+    [pscustomobject]@{ok=$false;error=$errorObject;window=$null;channel='error';source='live'} | ConvertTo-Json -Depth 5
+  } else {
+    Write-Output ("ERR [" + $errorObject.code + '] ' + $errorObject.message)
+    foreach ($candidate in @($errorObject.candidates)) { Write-Output ('  ' + $candidate.id + '  ' + $candidate.app_name + ' | ' + $candidate.title) }
+  }
+  exit 1
 }
-if (-not $w) { throw "没有匹配的窗口（-Window '$Window' / -App '$App'）" }
+
+# Native metadata is enough for a confirmed window; avoid an extra CLI startup.
+if ($Window) {
+  try { $resolvedWindow = Resolve-DesktopTreeWindow -Window $Window -Windows @(Get-DesktopTreeNativeWindows) }
+  catch { $resolvedWindow = [pscustomobject]@{ok=$false;error=[pscustomobject]@{code='WINDOW_DISCOVERY_FAILED';message=$_.Exception.Message}} }
+} else {
+  $windowList = Get-Windows
+  $discoveryError = $null
+  if (-not $windowList -or -not $windowList.ok) {
+    $discoveryError = if ($windowList.error) { $windowList.error } else { [pscustomobject]@{code='WINDOW_DISCOVERY_FAILED';message='agent-desktop list-windows returned invalid or empty output.'} }
+  }
+  $knownWindows = if ($windowList -and $windowList.ok) { @($windowList.data) } else { @() }
+  $resolvedWindow = Resolve-DesktopTreeWindow -App $App -Windows $knownWindows -DiscoveryError $discoveryError -NativeFallback
+}
+if (-not $resolvedWindow.ok) { Stop-WithRouteError $resolvedWindow.error }
+$w = $resolvedWindow.data
 
 $hwnd = [IntPtr][int64]($w.id -replace '^w-', '')
 $sb = New-Object System.Text.StringBuilder 256
@@ -126,9 +155,13 @@ try {
   }
 } catch { $hot = $null }
 
-if ($hot) {
+if ($hot -and -not $ProbeUia) {
   $channel = [string]$hot.route.channel
   $why = [string]$hot.route.why
+  if ($channel -eq 'cdp') {
+    $channel = 'cdp-candidate'
+    $why = '旧档案的 CDP 记录没有确认当前页面归属；先核对标题/进程身份。 ' + $why
+  }
   if ($handOk -and $channel -eq 'uia') {
     $channel = 'hand'
     $why = "常驻手在线（管道探测 ${handMs} ms）：观察走管道，单步只付树遍历；$why"
@@ -140,7 +173,7 @@ if ($hot) {
   $res = [pscustomobject]@{
     window = $w.id; app = $w.app_name; pid = $procId; class = $cls
     chromium = $hot.route.chromium; cdp_ok = $hot.route.cdp_ok; cdp_targets = $hot.route.cdp_targets
-    uia_ms = $hot.route.uia_ms; uia_refs = $hot.route.uia_refs; uia_complete = $hot.route.uia_complete
+    uia_probe = 'profile'; uia_ms = $hot.route.uia_ms; uia_refs = $hot.route.uia_refs; uia_complete = $hot.route.uia_complete
     uia_warming = $hot.route.uia_warming; uia_error = $hot.route.uia_error
     hand_ok = $handOk; hand_ms = $handMs
     channel = $channel; why = $why; source = 'profile'
@@ -164,52 +197,67 @@ if ($modules -match '^(chrome|chrome_elf|libcef|electron|node)\.dll$') { $isChro
 
 # --- CDP 可达性（只探测，不接管；本地请求必须 -NoProxy） ---
 $cdpOk = $false; $cdpTargets = 0
-try {
-  $v = Invoke-RestMethod -Uri "http://127.0.0.1:$CdpPort/json/list" -TimeoutSec 2 -NoProxy -ErrorAction Stop
-  $real = @($v | Where-Object { $_.type -ne 'devtools' -and $_.url -notmatch '^(devtools|edge|chrome)://' })
-  if ($real.Count -gt 0) { $cdpOk = $true; $cdpTargets = $real.Count }
-} catch {}
+if ($isChromium) {
+  try {
+    $v = Invoke-RestMethod -Uri "http://127.0.0.1:$CdpPort/json/list" -TimeoutSec 2 -NoProxy -ErrorAction Stop
+    $real = @($v | Where-Object { $_.type -ne 'devtools' -and $_.url -notmatch '^(devtools|edge|chrome)://' })
+    if ($real.Count -gt 0) { $cdpOk = $true; $cdpTargets = $real.Count }
+  } catch {}
+}
 
-# --- UIA 一次全树读：拿 ref 数、complete、耗时 ---
+# --- UIA 有界诊断；已知可用的更快通道默认跳过 ---
 $uiaMs = -1; $refs = -1; $complete = $null; $warming = $false; $err = ''
-$sw = [Diagnostics.Stopwatch]::StartNew()
-$raw = & $ad snapshot -i --window-id $w.id 2>$null
-$uiaMs = [int]$sw.ElapsedMilliseconds
-try {
-  $j = ($raw -join '') | ConvertFrom-Json
-  if ($j.ok) {
-    $refs = [int]$j.data.ref_count
-    $complete = $j.data.complete
-    if ($j.data.PSObject.Properties.Name -contains 'warming') { $warming = [bool]$j.data.warming }
+$skipUiaProbe = -not $ProbeUia -and (($cdpOk -and $isChromium) -or $handOk)
+$uiaProbe = if ($skipUiaProbe) { 'skipped' } else { 'started' }
+if (-not $skipUiaProbe) {
+  $snapshot = Invoke-DesktopTreeProcess -FilePath $ad -ArgumentList @('snapshot','-i','--window-id',[string]$w.id,'--timeout-ms',[string]$UiaTimeoutMs) -TimeoutMs ($UiaTimeoutMs + 2500)
+  $uiaMs = $snapshot.elapsed_ms
+  if ($snapshot.error -and $snapshot.error.code -ne 'PROCESS_EXIT_FAILED') {
+    $err = [string]$snapshot.error.code
   } else {
-    $err = [string]$j.error.code
+    $j = ConvertFrom-DesktopTreeJson -Text $snapshot.stdout
+    if (-not $j) { $j = ConvertFrom-DesktopTreeJson -Text $snapshot.stderr }
+    if (-not $j) { $err = 'PARSE_FAILED' }
+    elseif ($j.error) { $err = [string]$j.error.code }
+    elseif ($j.err) {
+      if ($j.err -match '\[([A-Z_]+)\]') { $err = $Matches[1] } else { $err = 'UIA_ERROR' }
+    } elseif ($j.ok -and $j.data) {
+      $refs = [int]$j.data.ref_count
+      $complete = $j.data.complete
+      if ($j.data.PSObject.Properties.Name -contains 'warming') { $warming = [bool]$j.data.warming }
+    } else { $err = 'PARSE_FAILED' }
   }
-} catch { $err = 'PARSE_FAILED' }
+  $uiaProbe = if ($err -eq 'TIMEOUT') { 'timeout' } elseif ($err) { 'error' } else { 'ok' }
+}
 
 # --- 决策 ---
 $channel = 'uia'; $why = ''
-if ($cdpOk) {
-  $channel = 'cdp'; $why = "调试端口 $CdpPort 已开，$cdpTargets 个可操作目标，语义最细且零干扰"
+if ($skipUiaProbe -and $cdpOk -and $isChromium) {
+  $channel = 'cdp-candidate'; $why = "UIA 探测已跳过；所选 Chromium/Electron 窗口可先按标题/进程身份核对端口 $CdpPort 的页面目标，再用 CDP 做目标定位与独立读回"
+} elseif ($skipUiaProbe -and $handOk) {
+  $channel = 'hand'; $why = "UIA 探测已跳过；常驻手在线（管道探测 ${handMs} ms），先用目标专属 locate/find，再读回确认结果"
+} elseif ($cdpOk -and $isChromium) {
+  $channel = 'cdp-candidate'; $why = "所选窗口属于 Chromium/Electron，端口 $CdpPort 有 $cdpTargets 个页面目标；尚未确认端点属于该窗口，先核对页面标题/进程身份再使用 CDP"
 } elseif ($err -eq 'ACTION_FAILED' -and $isChromium) {
-  $channel = 'cdp-or-ocr'; $why = "Chromium 无障碍树建好后仍是稀树（${uiaMs} ms）；加 --force-renderer-accessibility 重启、或走 CDP、或走视觉层"
+  $channel = 'cdp-or-ocr'; $why = "Chromium UIA 没给可用控件（${uiaMs} ms）；先核对现有 CDP 目标身份并按需定位，否则转 OCR/截图"
 } elseif ($err -eq 'TIMEOUT') {
-  $channel = 'uia-timeout'; $why = "UIA 遍历超时（${uiaMs} ms）；提高 --timeout-ms，或改用 CDP/视觉层"
+  $channel = 'uia-timeout'; $why = "UIA 遍历超时（${uiaMs} ms）；先切到现有 CDP（核对目标身份）或视觉通道；仅在 UIA 确为必需且目标已知较慢时提高 --timeout-ms"
 } elseif ($err) {
   $channel = 'uia-error'; $why = "UIA 读失败：$err（${uiaMs} ms），按错误码处理，别当成空窗口"
 } elseif ($refs -eq 0) {
-  $channel = 'ocr'; $why = 'UIA 正常返回但 0 个控件（自绘），只能走视觉层'
+  $channel = 'ocr'; $why = 'UIA 返回 0 个控件，可能尚未就绪或未提供语义，转视觉层验证'
 } elseif ($isChromium) {
-  $channel = 'uia-cdp-needed'; $why = "Chromium 系窗口，UIA 用了 ${uiaMs} ms 且 complete=$complete；建议以 --cdp 重启后走 CDP"
+  $channel = 'uia-cdp-needed'; $why = "Chromium 系窗口，UIA 用了 ${uiaMs} ms 且 complete=$complete；优先核对现有 CDP 目标并定位所需控件，否则用局部 UIA 定位或视觉层"
 } else {
   $why = "原生窗口，UIA ${uiaMs} ms / ${refs} 个控件，直接可用"
 }
-if ($refs -gt 0 -and $complete -eq $false) { $why += '；树被截断，做动作前要重读一次' }
+if ($refs -gt 0 -and $complete -eq $false) { $why += '；树被截断，先按目标局部定位，避免重读全树' }
 if ($handOk -and $channel -eq 'uia') { $channel = 'hand'; $why = "常驻手在线（管道探测 ${handMs} ms）：观察走管道，单步只付树遍历；$why" }
 
 $res = [pscustomobject]@{
   window = $w.id; app = $w.app_name; pid = $procId; class = $cls
   chromium = $isChromium; cdp_ok = $cdpOk; cdp_targets = $cdpTargets
-  uia_ms = $uiaMs; uia_refs = $refs; uia_complete = $complete; uia_warming = $warming; uia_error = $err
+  uia_probe = $uiaProbe; uia_ms = $uiaMs; uia_refs = $refs; uia_complete = $complete; uia_warming = $warming; uia_error = $err
   hand_ok = $handOk; hand_ms = $handMs
   channel = $channel; why = $why; source = 'live'
 }
@@ -218,7 +266,7 @@ if ($Json) { $res | ConvertTo-Json -Depth 4 } else {
   "窗口   : {0}  {1}  pid={2}" -f $res.window, $res.app, $res.pid
   "类名   : {0}   Chromium={1}" -f $res.class, $res.chromium
   "CDP    : {0} (端口 {1}, {2} 目标)" -f $res.cdp_ok, $CdpPort, $res.cdp_targets
-  "UIA    : {0} ms, {1} 控件, complete={2}, warming={3}" -f $res.uia_ms, $res.uia_refs, $res.uia_complete, $res.uia_warming
+  "UIA    : probe={0}, {1} ms, {2} 控件, complete={3}, warming={4}" -f $res.uia_probe, $res.uia_ms, $res.uia_refs, $res.uia_complete, $res.uia_warming
   "常驻手 : {0} (探测 {1} ms)" -f $res.hand_ok, $res.hand_ms
   "通道   : {0}" -f $res.channel
   "理由   : {0}" -f $res.why

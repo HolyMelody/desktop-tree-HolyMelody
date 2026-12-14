@@ -1,0 +1,4 @@
+interface:
+  display_name: "Windows Desktop Tree"
+  short_description: "Inspect Windows desktops and verify actions"
+  default_prompt: "Use $desktop-tree-holymelody to choose a suitable Windows automation channel, reuse an available session, and confirm the requested result from independent state."

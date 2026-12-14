@@ -15,6 +15,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'agent-desktop-env.ps1')
 $ad = 'agent-desktop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $capScript = Join-Path $here 'capture.ps1'
@@ -29,7 +30,7 @@ function Get-Payload([string]$t) {
 if (-not $App -and -not $Window) { Write-Output 'usage: shot.ps1 -App <exe> | -Window <w-id> [-Out path.png] [-Capture pw|ad]'; exit 2 }
 
 $wins = Get-Payload (Invoke-Ad @('list-windows'))
-if (-not $wins -or -not $wins.ok) { Write-Output 'ERR 无法列出窗口'; exit 1 }
+if (-not $wins -or -not $wins.ok) { Write-Output ("ERR 无法列出窗口 [" + $wins.error.code + "] " + $wins.error.message); exit 1 }
 
 $target = $null
 if ($Window) { $target = @($wins.data | Where-Object { $_.id -eq $Window })[0] }

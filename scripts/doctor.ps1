@@ -1,14 +1,14 @@
 ﻿# doctor.ps1 —— 装机自检：一条命令回答「这套技能在本机能不能用、坏在哪一层」。
 #
-# 默认只读：不写文件、不起进程、不动提权通道，跑完只打印结论。
+# 默认不改目标应用或提权通道；依赖检查会起进程，status 可能初始化自己的状态目录。
 # 加 -Deep 才跑三条最小实路径（提权通道跑一次 01-self-test.ps1、常驻手起停、记事本读表），
 # 每条都自带清理，读到的东西只用于判定。
 #
-#   pwsh -NoProfile -File doctor.ps1
-#   pwsh -NoProfile -File doctor.ps1 -Deep
-#   pwsh -NoProfile -File doctor.ps1 -Json
-#   pwsh -NoProfile -File doctor.ps1 -Group repo,elevate
-#   pwsh -NoProfile -File doctor.ps1 -Quiet          # 只留一行摘要，给安装器调用
+#   pwsh -NoProfile -File .\scripts\doctor.ps1
+#   pwsh -NoProfile -File .\scripts\doctor.ps1 -Deep
+#   pwsh -NoProfile -File .\scripts\doctor.ps1 -Json
+#   pwsh -NoProfile -File .\scripts\doctor.ps1 -Group repo,elevate
+#   pwsh -NoProfile -File .\scripts\doctor.ps1 -Quiet  # 只留一行摘要，给安装器调用
 #
 # 结果四态：PASS 通 / WARN 缺了也能用（会自动降级）/ FAIL 这一层用不了 / SKIP 未跑（要 -Deep）。
 # 退出码：0 = 没有 FAIL；1 = 有 FAIL。WARN 不改退出码，否则"可选层没装"会挡住安装流程。
@@ -41,7 +41,6 @@ if ($unknownGroup.Count -gt 0) {
 
 $Here      = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Root      = Split-Path -Parent $Here
-$SkillHome = Join-Path $env:USERPROFILE 'Doubao\skills\desktop-tree-HolyMelody'
 $ElevRoot  = 'C:\Program Files\HolyMelody'
 $JobsDir   = Join-Path $ElevRoot 'jobs'
 $QueueDir  = Join-Path $env:LOCALAPPDATA 'HolyMelody\elevate'
@@ -185,15 +184,17 @@ Say ('开始自检（' + $(if ($Deep) { '深检' } else { '只读' }) + '，机�
 
 if (Test-Wanted 'repo') {
 
-  if ([string]::Equals($Root, $SkillHome, [System.StringComparison]::OrdinalIgnoreCase)) {
-    Add-Check 'repo.path' 'repo' '仓库位置' 'PASS' $Root ''
+  if ((Test-Path -LiteralPath (Join-Path $Root 'SKILL.md')) -and (Test-Path -LiteralPath (Join-Path $Root 'scripts'))) {
+    Add-Check 'repo.path' 'repo' '技能根目录' 'PASS' $Root '脚本按自身位置解析技能目录，安装位置可以不同。'
   } else {
-    Add-Check 'repo.path' 'repo' '仓库位置' 'WARN' $Root `
-      "文档与示例命令按 $SkillHome 写死；换位置后命令里的路径要跟着改，或把目录挪回去。"
+    Add-Check 'repo.path' 'repo' '技能根目录' 'FAIL' $Root `
+      'doctor.ps1 应位于技能根目录下的 scripts 文件夹，并且根目录应含 SKILL.md。'
   }
 
   $required = @(
-    'SKILL.md', 'README.md',
+    'SKILL.md', 'README.md', 'agents\openai.yaml', 'references\operator-guide.md',
+    'scripts\agent-desktop-env.ps1', 'scripts\ad.ps1',
+    'scripts\resolve-window.ps1', 'scripts\tool-runtime.ps1',
     'scripts\look.ps1', 'scripts\route.ps1', 'scripts\dump.ps1', 'scripts\probe.ps1',
     'scripts\see.ps1', 'scripts\capture.ps1', 'scripts\ocr.ps1', 'scripts\ocr_rapid.ps1',
     'scripts\ocr_rapid.py', 'scripts\cdp.ps1', 'scripts\cdp-tree.mjs', 'scripts\shot.ps1',
@@ -434,7 +435,8 @@ if (Test-Wanted 'runtime') {
     Add-Check 'rt.startup' 'runtime' '解释器冷启动' 'SKIP' '没有 pwsh' ''
   }
 
-  Say '读 agent-desktop 版本'
+  . (Join-Path $PSScriptRoot 'agent-desktop-env.ps1')
+  Say '读 agent-desktop 版本与状态目录'
   $ad = Get-Command agent-desktop -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $ad) {
     Add-Check 'rt.ad' 'runtime' 'agent-desktop' 'FAIL' '不在 PATH' `
@@ -457,11 +459,32 @@ if (Test-Wanted 'runtime') {
         Add-Check 'rt.ad' 'runtime' 'agent-desktop' 'FAIL' 'version 返回的 JSON 里没有版本号' `
           '外壳与二进制都自报了空版本：重装 agent-desktop，再看 version 是否给出数字。'
       } elseif ($binV -and $shellV -ne $binV) {
-        Add-Check 'rt.ad' 'runtime' 'agent-desktop' 'PASS' ('外壳 {0} / 数据 {1}，可用' -f $shellV, $binV) ''
+        Add-Check 'rt.ad' 'runtime' 'agent-desktop' 'PASS' ('外壳 {0} / 数据 {1}，仅验证版本' -f $shellV, $binV) ''
       } else {
         Add-Check 'rt.ad' 'runtime' 'agent-desktop' 'PASS' ('{0}（{1}）' -f $shellV, $ad.Source) ''
       }
     }
+  }
+
+  if ($ad) {
+    if ($ad.Source -like '*.ps1' -and $PwshExe) {
+      $stateResult = Invoke-PwshScript $ad.Source @('status') $T
+    } else {
+      $stateResult = Invoke-Proc $ad.Source @('status') $T
+    }
+    $stateJson = Get-FirstJson ($stateResult.out + "`n" + $stateResult.err)
+    $privacy = $stateJson.data.state_root_privacy
+    $statePath = $stateJson.data.state_root
+    $stateFix = 'agent-desktop 状态目录检查失败，不代表目标窗口拒绝 UIA。保留旧目录；将 AGENT_DESKTOP_HOME 指向用户目录下新的专用目录，再通过 scripts/ad.ps1 status 复查。显式配置不会自动覆盖。'
+    if ($stateResult.ok -and $stateJson.ok -and $privacy.ok -eq $true) {
+      Add-Check 'rt.ad.state' 'runtime' 'agent-desktop 状态目录' 'PASS' ([string]$statePath + '；privacy.ok=true（目标 UIA 另验）') ''
+    } elseif ($privacy.error) {
+      Add-Check 'rt.ad.state' 'runtime' 'agent-desktop 状态目录' 'FAIL' ([string]$statePath + ' [' + $privacy.error.code + '] ' + $privacy.error.message) $stateFix
+    } else {
+      Add-Check 'rt.ad.state' 'runtime' 'agent-desktop 状态目录' 'FAIL' ('无法确认 state_root_privacy.ok；home=' + $env:AGENT_DESKTOP_HOME + '；' + $stateResult.err + ' ' + $stateJson.error.message) $stateFix
+    }
+  } else {
+    Add-Check 'rt.ad.state' 'runtime' 'agent-desktop 状态目录' 'SKIP' '未安装 agent-desktop' ''
   }
 
   $nodeCmd = Get-Command node -ErrorAction SilentlyContinue | Select-Object -First 1

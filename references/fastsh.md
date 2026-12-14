@@ -7,6 +7,7 @@ C:\Users\xyh\AppData\Local\fastsh\fastsh.exe
 ```
 
 调用走包装脚本 `scripts\fastsh.ps1`（会找路径、剥掉末尾计时行、返回 JSON）。
+单条用 `-Command`；多条独立命令用 `-Commands @('rg -n TODO scripts','git status --short')`，直接转发一次 `fastsh batch`，避免循环启动包装器。命令有依赖时不要放进这个并行批次。在已有 PowerShell 会话中用 `& "$s\fastsh.ps1" -Commands @(...)`；`pwsh -File` 不能可靠传递 PowerShell 数组。
 
 ## 它省的是什么
 
@@ -22,14 +23,16 @@ C:\Users\xyh\AppData\Local\fastsh\fastsh.exe
    窗口级操作还是走 `hand.ps1` / `look.ps1` / `cdp.ps1`。
 2. **不能提权。** 它跑在调用者令牌里，写计划任务、动服务、开受限设备都不行。提权走 `elevate.ps1`。
 3. **单条小命令收益有限。** 只跑一条 `git status` 时，包装脚本自己的一次 `pwsh` 启动就把省下的又花掉了。
-   批量（≥5 条）才有意义；预算允许时优先让它一次跑完一组。
+   【推断】一组独立命令更可能摊薄包装开销。没有固定条数的实测盈亏点，按实际工作负载测量。
+   doctor 仍须直接用 pwsh 7 执行，fastsh 不替代其解释器或验收结果。
 
 ## 三个容易踩的坑
 
 - `fetch` / `slice` / `outline` / `websearch` 是**内置命令**，不是子命令：写 `fastsh run "slice app.log:120-160"`，
   不是 `fastsh fetch ...`。
 - 每条结果末尾有一行计时标记，**写在 stdout**：`[3ms · built-in]`、`[1503ms · external · timed out]`。
-  解析前必须先剥掉，否则 JSON/CSV 必错。包装脚本默认已剥。
+  解析前须分离计时标记。包装脚本默认跳过末尾空行，将最后一行计时写入 `timing`，其余内容写入 `output`。
+  `-Raw` 保留计时行，`timing` 为空。只剥除符合毫秒计时格式的末行，普通方括号数据会保留。
 - 内置命令单行多命令用 `|` 连接时行为与 shell 不同，复杂管道先拆成多条独立命令。
 
 ## 什么时候选它
