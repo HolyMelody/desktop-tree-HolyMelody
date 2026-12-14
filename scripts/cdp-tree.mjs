@@ -30,49 +30,78 @@ class Conn {
     this.ws = ws;
     this.pending = new Map();
     this.seq = 0;
+    const rejectPending = (error) => {
+      for (const request of this.pending.values()) {
+        clearTimeout(request.timer);
+        request.reject(error);
+      }
+      this.pending.clear();
+    };
     ws.onmessage = (ev) => {
       let msg;
       try {
         msg = JSON.parse(ev.data);
       } catch {
+        rejectPending(new Error('invalid CDP response JSON'));
         return;
       }
-      if (msg.id && this.pending.has(msg.id)) {
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
+        rejectPending(new Error('invalid CDP response JSON object'));
+        return;
+      }
+      if (msg.id != null && this.pending.has(msg.id)) {
         const { resolve, reject, timer } = this.pending.get(msg.id);
         clearTimeout(timer);
         this.pending.delete(msg.id);
         msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
       }
     };
+    ws.onclose = () => rejectPending(new Error('CDP WebSocket closed'));
+    ws.onerror = () => rejectPending(new Error('CDP WebSocket error'));
   }
   send(method, params = {}) {
     return new Promise((resolve, reject) => {
+      if (this.ws.readyState !== WebSocket.OPEN) {
+        reject(new Error('CDP WebSocket closed'));
+        return;
+      }
       const id = ++this.seq;
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(method + ' timeout'));
       }, 8000);
       this.pending.set(id, { resolve, reject, timer });
-      this.ws.send(JSON.stringify({ id, method, params }));
+      try {
+        this.ws.send(JSON.stringify({ id, method, params }));
+      } catch (error) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(error);
+      }
     });
   }
 }
 
 async function scan(target) {
   const ws = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((res, rej) => {
-    const t = setTimeout(() => rej(new Error('ws timeout')), 8000);
-    ws.onopen = () => {
-      clearTimeout(t);
-      res();
-    };
-    ws.onerror = () => {
-      clearTimeout(t);
-      rej(new Error('ws error'));
-    };
-  });
-  const c = new Conn(ws);
   try {
+    await new Promise((res, rej) => {
+      let settled = false;
+      const finish = (callback, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(t);
+        callback(value);
+      };
+      const t = setTimeout(() => {
+        finish(rej, new Error('ws timeout'));
+        try { ws.close(); } catch {}
+      }, 8000);
+      ws.onopen = () => finish(res);
+      ws.onerror = () => finish(rej, new Error('ws error'));
+      ws.onclose = () => finish(rej, new Error('ws closed before open'));
+    });
+    const c = new Conn(ws);
     await c.send('Accessibility.enable');
     const ax = await c.send('Accessibility.getFullAXTree');
     const nodes = (ax.nodes || []).filter((n) => {

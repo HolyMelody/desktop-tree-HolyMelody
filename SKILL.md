@@ -16,6 +16,8 @@ description: >
 
 CDP 的 headless 回归可运行 `node bench/cdp_headless_smoke.mjs <browser.exe> <new-output-directory>`。它只用临时 profile 和本地 HTML，结果不能替代真实 Chromium 应用验收。未验范围和本轮回滚入口见 [产品验收路线](docs/产品验收路线.md) 与方法论文台账 #143。
 
+CDP 传输故障的本地靶场可运行 `node bench/cdp_failure_smoke.mjs <new-output-directory>`。它对本地假 WebSocket 注入服务端断开、畸形 JSON、JSON null 与握手超时，并复读结构化错误和清理状态；不连接真实浏览器。
+
 2026-12-14 竞争方案核验见 [跨方案同题实测](docs/跨方案同题实测.md)。Windows-MCP 当前官方资料与本机 0.8.5 实测分开记录；UFO² 基础运行不因 PiP 路线而被判定必须使用虚拟机，官方 README 仍将 PiP 标为 coming soon。竞品替换需要同口径任务及负向对照，当前没有新版竞品成绩。
 
 看一个 Windows 窗口，有四层，一层比一层贵、也一层比一层盲：
