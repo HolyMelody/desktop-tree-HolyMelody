@@ -41,6 +41,20 @@ look 的 JSON 结果保留各层字段，并提供共享入口字段：
 
 fastsh 是命令批处理器，不提供 UIA、COM 或窗口操作；handc 是 hand 管道客户端，不是通用桌面代理。当前 hand 实现的 MSAA/LegacyIAccessible 路径尚不可用；遇到 NO_PATTERN 时按降级路线处理，不要把 MSAA 写成已支持能力。细节见 [fastsh 说明](fastsh.md)。
 
+## 复用 Windows-MCP 与其他外部后端
+
+先看当前 Host 实际暴露的工具与参数；包已安装、工具已连接、目标任务已验证是三种不同状态。已有可用工具时直接复用，不再包装一层 MCP 客户端或复制服务代码。
+
+| 后端 | 何时选用 | 执行规则 |
+|---|---|---|
+| Windows-MCP | 已连接的服务能提供所需窗口状态、截图、输入、等待状态或剪贴板接口时 | 按当前 schema 选择最小读取；只看图时，若提供 Screenshot 或 Snapshot 的 use_ui_tree=false，就跳过控件树提取。支持 display 选择时只读所需显示器，不要每步都抓全桌面。 |
+| pywinauto | 已有 Python 环境，需要 Win32/UIA 定位，或现有 hand 路径缺少所需信息时 | 绑定已确认的 HWND；传统控件可选 win32，需要 UIA 时再选 uia。复用解释器与连接，动作后重新读回。 |
+| Terminator、FlaUI、Windows-Use 等 | 已有安装或当前 Host 工具能补足定位与动作能力时 | 按实际后台语义或可见输入能力选择；未暴露时不宣称可调用，不自动启动另一套代理循环。 |
+
+Windows-MCP 的元素 label 属于它自己的快照，不能与 agent-desktop ref、hand 引用或 DOM id 混用。界面变化后重新定位；跨后端核验时用窗口/进程、控件名称与实际状态重新关联。Click/Move/Type/Shortcut 等输入可能移动指针或改变焦点，不能因为走 MCP 就视为后台操作。结果不明的动作先核验，再决定是否换路。
+
+本机 _rivals 环境的包元数据为 windows-mcp 0.8.5；本次只静态读取源码，发现 Snapshot/Screenshot 可控制 UI 树与显示器读取，但这不能替代运行确认或证明发行版一致。当前会话未暴露 Windows-MCP 工具，尚未完成真实 Host 接入。仓库自己的 mcp/desktop_tree_mcp.ps1 与 CursorTouch/Windows-MCP 是不同实现。旧版整桌面耗时只作历史记录，不据此排除其他版本。来源与整合状态见 [来源记录](sources.md)。
+
 ## 快速、低干扰并且可核验
 
 1. 先判断任务需要的是数据/命令，还是 GUI 状态。复用已知应用档案、进程/窗口 id、常驻 hand 会话和已核对的 CDP 端点；doctor.ps1 只用于环境变化或故障诊断，不是每次使用的前置步骤。

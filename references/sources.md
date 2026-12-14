@@ -12,6 +12,21 @@
 **结构为主干，视觉用两样不要钱的东西顶上去**——Windows 自带的离线 OCR 拿文字坐标，
 我自己的眼睛（Read 截图）拿图标和布局。
 
+## 当前整合状态（2026-12-14）
+
+后文保留历史调研，里面的固定 UIA 优先、CDP 尚未实现、反复唤醒与无焦点等说法不能当作当前接口契约；实际选路以 SKILL.md 和操作手册为准。
+
+| 来源 | 已吸收或可复用的部分 | 当前状态 |
+|---|---|---|
+| fastsh | 单命令与独立命令批处理，输出与退出码整理 | fastsh.ps1 已调用外部程序，不随仓库分发。 |
+| Windows-MCP | 桌面状态、可选标注截图；按 schema 省略 UI 树、限定显示器；复用输入与等待工具 | 已加入条件选路。本机有 0.8.5 包元数据，本次静态核对源码；当前会话未暴露其 MCP 工具，未完成真实 Host 验证。 |
+| pywinauto | Win32/UIA 双后端，按 HWND 定位与读回 | 已有对照脚本和条件选路，未加入运行时自动调用适配层。 |
+| Computer Use | 截图理解与必要的可见输入 | 可选协作通道，取决于 Host 工具。 |
+| UFO²、Windows-Use、OmniParser、Anthropic CU、RPA 经验 | 混合观察、控件压缩、候选框、坐标空间与状态核验 | 方法借鉴，没有捆绑代理框架、API 或视觉模型。 |
+| Terminator / FlaUI 等 | 已有工具能提供的定位与动作 | 条件选路，当前未验证；列入路由不代表已安装。 |
+
+Windows-MCP 官方项目为 https://github.com/CursorTouch/Windows-MCP 。本次源码读取位置是本机 _rivals/venv/Lib/site-packages/windows_mcp/tools/，未启动服务或操作桌面；包元数据不保证目录没有本地改动。执行规则见 [操作手册](operator-guide.md) 的外部后端部分。项目自己的 mcp/desktop_tree_mcp.ps1 不等于 Windows-MCP。
+
 ## 逐家拆解
 
 ### 1. UFO / UFO²（微软）

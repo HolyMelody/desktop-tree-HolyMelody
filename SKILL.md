@@ -47,6 +47,8 @@ look tries that semantic route first instead of scanning unrelated ports. Use
 | Native controls without a useful UIA pattern | Supported Win32 messages in hand; the current MSAA/LegacyIAccessible path is unavailable. |
 | Win32 app allowed to launch on a private desktop | offscreen.ps1 with handc, for semantic actions only; no coordinate input or general UWP support. |
 | Self-drawn UI, icons or layout | see.ps1 for text, shot.ps1 for visual state; Computer Use is an optional input channel. |
+| Existing Windows-MCP or another connected desktop MCP | Reuse exposed tools when they fit the task. For screenshots, skip UI tree extraction if supported. See the operator guide's external-backend section for target binding and input effects. |
+| Existing pywinauto environment | Bind to the confirmed HWND; choose Win32 for supported native controls or UIA when needed. Reuse the Python session. |
 
 When a known channel works, call it directly. Use route.ps1 for uncertain channel
 selection, not before every action; -ProbeUia explicitly adds a bounded tree
