@@ -14,7 +14,7 @@ description: >
 
 # desktop-tree
 
-CDP 的 headless 回归可运行 `node bench/cdp_headless_smoke.mjs <browser.exe> <new-output-directory>`。它只用临时 profile 和本地 HTML，结果不能替代真实 Chromium 应用验收。未验范围和本轮回滚入口见 [产品验收路线](docs/产品验收路线.md) 与方法论文台账 #143。
+CDP 的 headless 回归可运行 `node bench/cdp_headless_smoke.mjs <browser.exe> <new-output-directory>`。它只用临时 profile 和本地 HTML，覆盖负向不点击、DOM 节点重建后重新定位，以及旧页面关闭后的新页面选择。结果不能替代真实 Chromium 应用验收。未验范围和本轮回滚入口见 [产品验收路线](docs/产品验收路线.md) 与方法论文台账 #148。
 
 CDP 传输故障的本地靶场可运行 `node bench/cdp_failure_smoke.mjs <new-output-directory>`。它对本地假 WebSocket 注入服务端断开、畸形 JSON、JSON null 与握手超时，并复读结构化错误和清理状态；不连接真实浏览器。
 

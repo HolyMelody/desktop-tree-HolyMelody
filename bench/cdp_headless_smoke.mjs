@@ -12,12 +12,15 @@ await mkdir(base);
 const profile = join(base, 'profile');
 await mkdir(profile);
 const page = join(base, 'target.html');
+const switchPage = join(base, 'switch-target.html');
 const label = '测试 "按钮"';
+const switchLabel = '切页 "按钮"';
 await writeFile(page, '<!doctype html><meta charset="utf-8"><title>CDP_COUNT_0</title><button id="target">测试 &quot;按钮&quot;</button><output id="state">0</output><script>let count=0;document.querySelector("#target").onclick=()=>{count++;document.querySelector("#state").textContent=String(count);document.title="CDP_COUNT_"+count}</script>', 'utf8');
+await writeFile(switchPage, '<!doctype html><meta charset="utf-8"><title>CDP_SWITCH_0</title><button id="switch-target">切页 &quot;按钮&quot;</button><output id="switch-state">0</output><script>let count=0;document.querySelector("#switch-target").onclick=()=>{count++;document.querySelector("#switch-state").textContent=String(count);document.title="CDP_SWITCH_"+count}</script>', 'utf8');
 const engine = resolve(dirname(fileURLToPath(import.meta.url)), '../scripts/cdp-tree.mjs');
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
-const report = { schemaVersion: 1, browserPath, profile, node: process.version, samples: [], limitations: ['One local synthetic button task in headless mode. No visible desktop UIA or post-click coverage.'] };
-let browser, browserClose, socket, failure;
+const report = { schemaVersion: 2, browserPath, profile, node: process.version, samples: [], limitations: ['Synthetic local pages in headless mode. No visible desktop UIA or real-app coverage.'] };
+let browser, browserClose, socket, controlSocket, switchSocket, failure;
 let browserClosed = false;
 let browserLog = '';
 const started = performance.now();
@@ -140,8 +143,56 @@ try {
     report.samples.push({ ...action, readback });
     if (action.code !== 0 || !action.response.ok || action.response.matched !== 1 || action.response.clicked?.name !== label) throw new Error('Click response did not match intended target');
   }
-  report.passed = report.samples.length;
-  report.steps = 3;
+  const previousBackend = report.samples.at(-1)?.response.items[0]?.backend;
+  const rebuilt = await socket.send('Runtime.evaluate', { expression: '(()=>{const old=document.querySelector("#target");const next=old.cloneNode(true);old.replaceWith(next);next.onclick=()=>{count++;document.querySelector("#state").textContent=String(count);document.title="CDP_COUNT_"+count};return document.querySelectorAll("#target").length})()', returnByValue: true });
+  if (rebuilt.result.value !== 1) throw new Error('DOM rebuild did not leave exactly one target');
+  const rebuildAction = await runEngine(port, label, true);
+  const rebuildReadback = await expectState(4);
+  const rebuiltBackend = rebuildAction.response.items[0]?.backend;
+  if (rebuildAction.code !== 0 || !rebuildAction.response.ok || rebuildAction.response.matched !== 1 || rebuildReadback.count !== '4' || previousBackend == null || rebuiltBackend == null || previousBackend === rebuiltBackend) throw new Error('Rebuilt-node recovery failed');
+  report.nodeRebuild = { ...rebuildAction, previousBackend, rebuiltBackend, readback: rebuildReadback };
+
+  await socket.send('Runtime.evaluate', { expression: 'document.querySelector("#target").remove();document.querySelector("#state").textContent', returnByValue: true });
+  controlSocket = await connection(report.version.webSocketDebuggerUrl);
+  await controlSocket.send('Target.closeTarget', { targetId: target.id });
+  const closeDeadline = performance.now() + 5000;
+  let priorTargetClosed = false;
+  while (performance.now() < closeDeadline) {
+    priorTargetClosed = !(await fetchJson('/json/list')).some((candidate) => candidate.id === target.id);
+    if (priorTargetClosed) break;
+    await pause(50);
+  }
+  if (!priorTargetClosed) throw new Error('Prior page remained in target list after close');
+  const created = await controlSocket.send('Target.createTarget', { url: 'about:blank' });
+  let switchTarget;
+  const targetDeadline = performance.now() + 5000;
+  while (performance.now() < targetDeadline && !switchTarget) {
+    switchTarget = (await fetchJson('/json/list')).find((candidate) => candidate.id === created.targetId && candidate.type === 'page');
+    if (!switchTarget) await pause(50);
+  }
+  if (!switchTarget) throw new Error('New page target did not appear');
+  switchSocket = await connection(switchTarget.webSocketDebuggerUrl);
+  await switchSocket.send('Page.navigate', { url: pathToFileURL(switchPage).href });
+  const switchReadback = async () => {
+    const value = await switchSocket.send('Runtime.evaluate', { expression: 'JSON.stringify({title:document.title,count:document.querySelector("#switch-state")?.textContent,button:document.querySelector("#switch-target")?.textContent})', returnByValue: true });
+    return JSON.parse(value.result.value);
+  };
+  let switchInitial;
+  const switchDeadline = performance.now() + 5000;
+  while (performance.now() < switchDeadline) {
+    switchInitial = await switchReadback();
+    if (switchInitial.count === '0' && switchInitial.title === 'CDP_SWITCH_0') break;
+    await pause(50);
+  }
+  if (switchInitial?.count !== '0' || switchInitial.title !== 'CDP_SWITCH_0' || switchInitial.button !== switchLabel) throw new Error('Switched page did not load');
+  const pageSwitchAction = await runEngine(port, switchLabel, true);
+  const pageSwitchFinal = await switchReadback();
+  const switchTargets = await fetchJson('/json/list');
+  const independentTitle = switchTargets.find((candidate) => candidate.id === created.targetId)?.title;
+  if (pageSwitchAction.code !== 0 || !pageSwitchAction.response.ok || pageSwitchAction.response.matched !== 1 || pageSwitchFinal.count !== '1' || pageSwitchFinal.title !== 'CDP_SWITCH_1' || pageSwitchFinal.button !== switchLabel || independentTitle !== 'CDP_SWITCH_1') throw new Error('Page target replacement recovery failed');
+  report.pageSwitch = { ...pageSwitchAction, readback: { ...pageSwitchFinal, independentTargetTitle: independentTitle }, priorTargetClosed };
+  report.passed = report.samples.length + 2;
+  report.steps = 5;
   report.allCriteriaPassed = true;
 } catch (error) {
   failure = error;
@@ -149,9 +200,11 @@ try {
   report.failure = error.message;
 } finally {
   if (socket) {
-    try { await socket.send('Browser.close'); } catch {}
+    try { await (controlSocket || socket).send('Browser.close'); } catch {}
     socket.close();
   }
+  if (controlSocket) controlSocket.close();
+  if (switchSocket) switchSocket.close();
   if (browser && !browserClosed) {
     await waitForBrowserExit(5000);
     if (!browserClosed) { browser.kill(); await waitForBrowserExit(5000); }
