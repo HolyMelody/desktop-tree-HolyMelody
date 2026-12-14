@@ -114,8 +114,21 @@ if ($RecordFailure) {
   $saved = Save-Profile $profile $appKey -Backup
   $stats = $profile.stats
   $stats | Add-Member -Force -MemberType NoteProperty -Name failures -Value ([int]$stats.failures + $FailureCount)
-  $profile | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $saved.path -Encoding UTF8
-  Write-Audit "$appKey drive-failure code=$FailureCode count=$FailureCount bak=$($saved.bak ?? 'none')"
+  $tempProfilePath = $saved.path + '.tmp_' + [guid]::NewGuid().ToString('N')
+  try {
+    $profile | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $tempProfilePath -Encoding UTF8
+    Move-Item -LiteralPath $tempProfilePath -Destination $saved.path -Force
+    Write-Audit "$appKey drive-failure code=$FailureCode count=$FailureCount bak=$($saved.bak ?? 'none')"
+  } catch {
+    $writeFailure = $_
+    if ($saved.bak -and (Test-Path -LiteralPath $saved.bak -PathType Leaf)) {
+      try { Copy-Item -LiteralPath $saved.bak -Destination $saved.path -Force }
+      catch { throw "档案回写失败且备份恢复也失败。回写错误=$($writeFailure.Exception.Message)，恢复错误=$($_.Exception.Message)，备份=$($saved.bak)" }
+    }
+    throw $writeFailure
+  } finally {
+    Remove-Item -LiteralPath $tempProfilePath -Force -ErrorAction SilentlyContinue
+  }
   [pscustomobject]@{ok=$true;status='RECORDED';app=$appKey;failureCode=$FailureCode;count=$FailureCount;failures=$stats.failures;backup=$saved.bak} | ConvertTo-Json -Compress
   return
 }
